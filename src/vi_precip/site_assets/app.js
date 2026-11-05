@@ -237,6 +237,21 @@
     se.innerHTML = t;
   }
   function rpTxt(r) { return !fin(r) ? "–" : r > 200 ? "rarer than 1-in-200" : r < 2 ? "common (about 1-in-" + fmt(r, 1) + ")" : "about a 1-in-" + fmt(r) + " event"; }
+  // ------------------------------------------------------------ help blurbs (from docs/GUIDE.md)
+  // M.help maps a measure key (e.g. "sdii") to the first paragraph under its {#key} heading in the guide.
+  function setHelp(id, key, title) {
+    const t = (M.help || {})[key];
+    const el = $(id);
+    if (!el) return;
+    if (!t) { el.innerHTML = ""; return; }
+    el.innerHTML = `<b>${esc(title || "")}</b>${title ? ": " : ""}${esc(t)} <button type="button" class="linkbtn" data-guide="${esc(key)}">More in the Guide ›</button>`;
+    el.querySelector("button").onclick = () => gotoGuide(key);
+  }
+  function gotoGuide(key) {
+    location.hash = "#guide";
+    setTimeout(() => { const g = document.getElementById("g-" + key); if (g) g.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60);
+  }
+
   // ------------------------------------------------------------ regions + "stations included" dialog
   const REGCOL = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"];
   function regionTraces() {
@@ -381,6 +396,8 @@
   }
   function renderMaps() {
     const d = mapData(), rows = d.rows, v = $("m-var").value;
+    if (v === "precip") setHelp("m-help", $("m-metric").value, $("m-metric").selectedOptions[0].text);
+    else setHelp("m-help", "tmax", "Temperature");
     const bm = M.basemaps && M.basemaps.precip;
     const tr = basemapTraces(bm);
     tr.push({ x: rows.map((r) => r.lon), y: rows.map((r) => r.lat), type: "scatter", mode: "markers",
@@ -424,12 +441,16 @@
     const byReg = {};
     for (const r of u) (byReg[r.region] = byReg[r.region] || []).push(r);
     $("s-st").innerHTML = Object.keys(byReg).map((g) => `<optgroup label="${esc(g)}">` + byReg[g].map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join("") + "</optgroup>").join("");
-    const series = [["total_window", M.window_label + " total"], ["total_oct", M.oct_label + " total"], ["total_sep", "September total"], ["driest30_mm", "Driest 30 days"],
-      ["n_wet_scaled", "Wet days"], ["sdii", "Wet-day intensity"], ["spell_max_win", "Longest dry spell"]];
-    fillSelect($("s-metric"), series);
+    // [key, label, y-axis unit]
+    const series = [["total_window", M.window_label + " total", "mm"], ["total_oct", M.oct_label + " total", "mm"], ["total_sep", "September total", "mm"],
+      ["driest30_mm", "Driest 30 days (lowest 30-day total)", "mm"], ["n_wet_scaled", "Wet days", "days"],
+      ["sdii", "Wet-day intensity (average per wet day)", "mm per wet day"], ["spell_max_win", "Longest dry spell", "days"]];
+    S_UNIT = Object.fromEntries(series.map((x) => [x[0], x[2]]));
+    fillSelect($("s-metric"), series.map((x) => [x[0], x[1]]));
     fillSelect($("s-thr"), thrs.map((t) => [t, t + " mm"]));
     ["s-st", "s-metric", "s-thr"].forEach((id) => ($(id).onchange = renderStation));
   }
+  let S_UNIT = {};
   function gotoStation(uid) {
     if (!inited.stations) { initStations(); inited.stations = true; }
     $("s-st").value = uid;
@@ -444,14 +465,17 @@
     const s = await loadStation(uid), c = C();
     if (!s) return;
     const thr = $("s-thr").value, m = $("s-metric").value, ser = s.series[thr] || s.series[thr0];
+    setHelp("s-help", m, $("s-metric").selectedOptions[0].text);
     if (ser && ser[m]) {
       const y = ser.years, v = ser[m];
       const base = y.map((yy, i) => (yy >= B[0] && yy <= B[1] ? v[i] : null));
       const med = median(base);
-      plot("s-series", [{ type: "bar", x: y, y: v, marker: { color: y.map((yy) => (yy === M.target_year ? c.target : c.axis)) }, hovertemplate: "%{x}: %{y:.1f}<extra></extra>" }],
+      const dates = m.startsWith("driest") ? ser[m.replace("_mm", "_dates")] : null;
+      plot("s-series", [{ type: "bar", x: y, y: v, marker: { color: y.map((yy) => (yy === M.target_year ? c.target : c.axis)) },
+        customdata: dates || y.map(() => ""), hovertemplate: dates ? "%{x}: %{y:.1f} (%{customdata})<extra></extra>" : "%{x}: %{y:.1f}<extra></extra>" }],
         baseLayout({ shapes: [{ type: "line", xref: "paper", x0: 0, x1: 1, y0: med, y1: med, line: { color: c.ink2, width: 1.2, dash: "dash" } }],
           annotations: [{ xref: "paper", x: 1, y: med, text: "median", showarrow: false, xanchor: "right", yanchor: "bottom", font: { size: 11, color: c.ink2 } }],
-          yaxis: Object.assign(baseLayout().yaxis, { rangemode: "tozero" }) }));
+          yaxis: Object.assign(baseLayout().yaxis, { rangemode: "tozero", title: { text: S_UNIT[m] || "" } }) }));
       $("s-series-title").textContent = $("s-metric").selectedOptions[0].text + ", year by year";
     }
     const q = s.cumulative;
@@ -547,6 +571,7 @@
   }
   function renderCoherence() {
     const m = $("c-metric").value, thr = $("c-thr").value, g = P.values[m + "|" + thr], u = unitRows(), c = C();
+    setHelp("c-help", m, $("c-metric").selectedOptions[0].text);
     if (!g) return;
     const regs = (M.regions || []).filter((r) => u.some((x) => x.region === r));
     const tr = regs.map((reg) => {
@@ -720,9 +745,10 @@
   }
 
   // ------------------------------------------------------------ routing
-  const tabs = ["summary", "maps", "stations", "water", "coherence", "enso", "methods"];
+  const tabs = ["summary", "maps", "stations", "water", "coherence", "enso", "guide", "methods"];
   const init = { maps: initMaps, stations: initStations, water: initWater, coherence: initCoherence, enso: initEnso };
-  const draw = { summary: renderSummary, maps: () => P && renderMaps(), stations: () => P && renderStation(), water: () => W && renderWater(), coherence: () => P && renderCoherence(), enso: () => E && renderEnso(), methods: renderMethods };
+  const draw = { summary: renderSummary, maps: () => P && renderMaps(), stations: () => P && renderStation(), water: () => W && renderWater(), coherence: () => P && renderCoherence(), enso: () => E && renderEnso(), methods: renderMethods,
+    guide: () => { $("guide-body").innerHTML = M.guide_html || '<div class="empty">No guide (docs/GUIDE.md) in this build.</div>'; } };
   const inited = {};
   let current = "summary";
   function show(tab) {

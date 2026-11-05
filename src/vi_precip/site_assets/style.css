@@ -123,3 +123,8 @@ footer { max-width: 1280px; margin: 0 auto; padding: 18px 24px 40px; color: var(
 .empty { padding: 30px; text-align: center; color: var(--ink-2); border: 1px dashed var(--axis); border-radius: 10px; }
 .tile .v .u { font-size: 15px; font-weight: 600; color: var(--ink-2); letter-spacing: 0; }
 .tile .v2 { font-size: 15px; font-weight: 650; margin: -2px 0 4px; }
+.help { font-size: 13.5px; color: var(--ink-2); background: var(--surface-2); border-radius: 8px; padding: 8px 12px; margin: 4px 0 10px; max-width: 110ch; }
+.help:empty { display: none; }
+.help b { color: var(--ink); }
+.guide h2 { margin-top: 28px; } .guide h3 { margin-top: 18px; } .guide p, .guide li { max-width: 78ch; }
+.guide [id^="g-"] { scroll-margin-top: 60px; } .guide h4 { font-size: 15px; margin: 18px 0 2px; }

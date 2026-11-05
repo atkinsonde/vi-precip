@@ -46,3 +46,18 @@ def test_composite_station_shows_member_temperatures(cfg, tmp_path):
 def test_unique_names():
     assert site.unique_names(["Cowichan Lake", "Tofino", "Cowichan Lake"], ["1012040", "1038205", "1012055"]) == \
         ["Cowichan Lake (1012040)", "Tofino", "Cowichan Lake (1012055)"]
+
+
+def test_guide_markdown_and_help():
+    html, helps = site.guide("# T\n\n## Words\n\n### Wet-day intensity {#sdii}\n\nThe **average** amount,\n"
+                             "in `mm`.\n\nSecond paragraph.\n\n- one\n- two\n")
+    assert '<h4 id=g-sdii>' in html and "<b>average</b>" in html and "<code>mm</code>" in html and "<li>two</li>" in html
+    assert helps == {"sdii": "The average amount, in mm."}
+
+
+def test_guide_covers_every_map_measure():
+    from pathlib import Path
+
+    _, helps = site.guide((Path(__file__).resolve().parents[1] / "docs" / "GUIDE.md").read_text())
+    missing = [m for m, _, _ in site.PRECIP_MAP_METRICS if m not in helps]
+    assert not missing, missing

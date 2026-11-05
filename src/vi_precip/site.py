@@ -41,7 +41,7 @@ PRECIP_MAP_METRICS = [  # metric, label, unit, family
     ("driest45_mm", "Driest 45 days", "mm"), ("n_wet_scaled", "Wet days", "days"),
     ("sdii", "Wet-day intensity", "mm/day"), ("spell_max_win", "Longest dry spell", "days"),
     ("frac_dry", "Fraction of days dry", ""), ("n_spells_ge7", "Dry spells ≥ 7 days", ""),
-    ("onset_days", "Days to first ≥ 20 mm event", "days"), ("max_daily", "Wettest day", "mm"),
+    ("onset_days", "Days to a typical September's rain", "days"), ("max_daily", "Wettest day", "mm"),
     ("n_heavy_p95", "Heavy-precipitation days", "days"), ("a_N", "Log anomaly: frequency", ""),
     ("a_I", "Log anomaly: intensity", ""),
 ]
@@ -151,6 +151,62 @@ def unique_names(names, ids, what: str = "stations") -> list[str]:
     if dup:
         log.info("%s with the same name, ID appended: %s", what, "; ".join(dup))
     return out
+
+
+# ------------------------------------------------------------------ guide (docs/GUIDE.md)
+def _inline(t: str) -> str:
+    import html as H
+    import re
+
+    t = H.escape(t, quote=False)
+    t = re.sub(r"`([^`]+)`", r"<code>\1</code>", t)
+    t = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", t)
+    t = re.sub(r"(?<![*\w])\*([^*]+)\*(?!\w)", r"<i>\1</i>", t)
+    return re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", r'<a href="\2">\1</a>', t)
+
+
+def guide(md: str) -> tuple[str, dict[str, str]]:
+    """Minimal Markdown -> HTML for docs/GUIDE.md (headings, paragraphs, '-' lists, **bold**, *italic*,
+    `code`, [links](https://...)). Returns (html, help) where help maps each '{#key}' heading to the
+    plain text of its first paragraph (the short explanations shown next to measures)."""
+    import re
+
+    out, helps, para, items = [], {}, [], []
+    key_wait = None
+
+    def flush():
+        nonlocal para, items, key_wait
+        if para:
+            text = " ".join(para)
+            out.append(f"<p>{_inline(text)}</p>")
+            if key_wait:
+                helps[key_wait] = re.sub(r"[`*]", "", text)
+                key_wait = None
+            para = []
+        if items:
+            out.append("<ul>" + "".join(f"<li>{_inline(i)}</li>" for i in items) + "</ul>")
+            items = []
+
+    for line in md.splitlines():
+        m = re.match(r"^(#{1,4})\s+(.*?)\s*(?:\{#([\w-]+)\})?\s*$", line)
+        if m:
+            flush()
+            lvl, title, key = len(m.group(1)), m.group(2), m.group(3)
+            lvl = min(lvl + 1, 4)  # page h1 is the site title
+            out.append(f'<h{lvl}{f" id=g-{key}" if key else ""}>{_inline(title)}</h{lvl}>')
+            key_wait = key
+        elif re.match(r"^\s*-\s+", line):
+            if para:
+                flush()
+            items.append(re.sub(r"^\s*-\s+", "", line))
+        elif line.strip() == "":
+            flush()
+        elif items and line.startswith("  "):
+            items[-1] += " " + line.strip()
+        else:
+            para.append(line.strip())
+    flush()
+    return "\n".join(out), helps
 
 
 def _read(p: Path, **kw) -> pd.DataFrame | None:
@@ -336,6 +392,10 @@ class SiteBuilder:
                             "total_sep": "valid_total_sep", "driest30_mm": "valid_driest30"}.get(c, "valid_daily")
                     v = g[c].where(g[vcol].astype(bool)) if vcol in g else g[c]
                     s[c] = v.round(2).tolist()
+                for nd in (30, 45):  # dates of each year's driest N-day stretch (for hover text)
+                    if f"driest{nd}_start" in g:
+                        s[f"driest{nd}_dates"] = [f"{a[5:]}–{b[5:]}" if isinstance(a, str) and isinstance(b, str) else None
+                                                  for a, b in zip(g[f"driest{nd}_start"], g[f"driest{nd}_end"])]
                 rec["series"][f"{thr:g}"] = s
             if tst is not None:
                 def tser(tid):
@@ -601,6 +661,11 @@ class SiteBuilder:
             "figures": sorted(p.name for p in (self.out / "figures").glob("*.png")) if (self.out / "figures").exists() else [],
             "csv": sorted(p.name for p in (self.out / "data" / "csv").glob("*.csv")),
         }
+        gp = self.cfg.root / "docs" / "GUIDE.md"
+        if gp.exists():
+            meta["guide_html"], meta["help"] = guide(gp.read_text(encoding="utf-8"))
+        else:
+            meta["guide_html"], meta["help"] = "", {}
         self.assets()
         meta["figures"] = sorted(p.name for p in (self.out / "figures").glob("*.png"))
         self.js("meta.js", "meta", meta)
