@@ -43,6 +43,8 @@ Smaller options:
 
 - `--end-date 2026-10-31` overrides the analysis end date for one run without
   editing the config.
+- `--focus-start 10-15` changes the start of the headline (focus) period for one run
+  (default `analysis.focus_start`, October 1).
 - `python run.py update` refreshes recent data, then reruns the inventory and
   metrics. A cached year is re-downloaded only until 60 days after that year ends,
   because ECCC revises recent values. Late-reporting staffed stations move from
@@ -99,6 +101,9 @@ The remaining tables stay on your machine:
   flag handling, and composite search distances.
 - **`config/region_overrides.csv`**: reassigns a station's region, or removes it
   from the analysis with `exclude`.
+- **`docs/GUIDE.md`**: what every measure and chart shows. It becomes the dashboard's Guide tab,
+  and the first paragraph under each `{#key}` heading is shown next to that measure.
+- **`docs/CODE_GUIDE.md`**: where in the code to make a given change.
 - **`config/composites.csv`**: the composite joins you accept. Copy rows from
   `outputs/tables/composites_proposed.csv` and edit `use_from`/`use_to` if needed.
   Nothing is joined unless it is listed here.
