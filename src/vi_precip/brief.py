@@ -92,13 +92,14 @@ def run_brief(cfg: Config) -> Path:
     figs = out / "figures"
     figs.mkdir(parents=True, exist_ok=True)
     endlab = f"{end:%b} {end.day}"
+    flab, flong = cfg.focus_label, cfg.focus_label_long  # focus (headline) period, default Oct 1 to end
 
     # ---------------- figures
     basemap = load_basemap(cfg)
     bbox = tuple(cfg.domain["bbox"])
     maps = {}
     spec = [
-        ("total_oct", f"Oct 1–{end.day}, {y}: precipitation compared with 2000–2025 (label: % of reference-period median)"),
+        ("total_oct", f"{flab}, {y}: precipitation compared with 2000–2025 (label: % of reference-period median)"),
         ("total_window", f"Sep 1–{endlab}, {y}: precipitation compared with 2000–2025 (label: % of reference-period median)"),
         ("total_sep", f"September {y}: precipitation compared with 2000–2025 (label: % of reference-period median)"),
         ("driest30_mm", f"Driest 30 days between Sep 1 and {endlab}, {y}, compared with 2000–2025 (label: % of reference-period median)"),
@@ -110,7 +111,7 @@ def run_brief(cfg: Config) -> Path:
             maps[metric] = anomplots.percentile_map(mw, metric, basemap, bbox, figs / f"map_{metric}.png", title,
                                                     label_col=f"{metric}__pct_of_median")
     reg = regional_table(fin, cfg.spatial.region_names)
-    bars = briefplots.regional_bars(reg, figs / "regional_bars.png", end)
+    bars = briefplots.regional_bars(reg, figs / "regional_bars.png", end, flab)
 
     want = [str(s) for s in cfg.raw.get("brief", {}).get("stations", [])]
     avail = set(fin["unit_id"])
@@ -170,7 +171,7 @@ def run_brief(cfg: Config) -> Path:
     for _, r in fin.sort_values(["region", "total_oct__pct_of_median"]).iterrows():
         rows.append({
             "Station": r["name"].replace(" (composite)", "").title(), "Region": REGION_LABEL.get(str(r["region"]), str(r["region"])),
-            f"Oct 1–{end.day} mm": r["total_oct__value"], "Oct % of ref. median": r["total_oct__pct_of_median"],
+            f"{flab} mm": r["total_oct__value"], f"{flab} % of ref. median": r["total_oct__pct_of_median"],
             "Oct rank": _rank_txt(r["total_oct__rank_dry"], r["total_oct__n_years"]),
             f"Sep 1–{endlab} mm": r["total_window__value"], "Sep–Oct % of ref. median": r["total_window__pct_of_median"],
             "Sep–Oct rank": _rank_txt(r["total_window__rank_dry"], r["total_window__n_years"]),
@@ -201,6 +202,7 @@ def _num(v, nd=0, pct=False, signed=False) -> str:
 
 
 def _html(cfg, h, reg, st, prov, maps, bars, cum, built) -> str:
+    flab, flong = cfg.focus_label, cfg.focus_label_long  # focus (headline) period
     y, end = cfg.target_year, cfg.end_date
     endlab = f"{end:%B} {end.day}"
     e = html.escape
@@ -235,9 +237,9 @@ def _html(cfg, h, reg, st, prov, maps, bars, cum, built) -> str:
     else:
         cause = ""
     bullets = [
-        f"<b>October 1–{end.day} was {adj(h['oct_median_pct'])}.</b> Across {h['n_final']} stations with complete records, "
+        f"<b>{flong} was {adj(h['oct_median_pct'])}.</b> Across {h['n_final']} stations with complete records, "
         f"precipitation was a median <b>{_num(h['oct_median_pct'], 0, True)}</b> of the reference-period median (range "
-        f"{_num(h['oct_min_pct'])}–{_num(h['oct_max_pct'], 0, True)}). It was among the three driest October 1–{end.day} "
+        f"{_num(h['oct_min_pct'])}–{_num(h['oct_max_pct'], 0, True)}). It was among the three driest {flong} "
         f"periods since 2000 at <b>{h['oct_n_top3']} of {h['n_final']}</b> stations, and the driest since 2000 at "
         f"{h['oct_n_rank1']} ({e(rec)}).",
         f"<b>September was {adj(h['sep_median_pct'])}</b> (median {_num(h['sep_median_pct'], 0, True)} of the reference-period median).",
@@ -268,7 +270,7 @@ def _html(cfg, h, reg, st, prov, maps, bars, cum, built) -> str:
         if path:
             fig_html.append(f'<figure><img src="{_img(path)}" alt="{e(cap)}"><figcaption>{e(cap)}</figcaption></figure>')
 
-    fig(maps.get("total_oct"), f"October 1–{end.day}: each dot is a station, coloured by how 2026 ranks among 2000–2025 (red = drier). Labels give % of the reference-period median. Diamonds are provisional.")
+    fig(maps.get("total_oct"), f"{flong}: each dot is a station, coloured by how 2026 ranks among 2000–2025 (red = drier). Labels give % of the reference-period median. Diamonds are provisional.")
     fig(bars, "Median across stations in each region. 100% = the 2000–2025 median for the same dates.")
     fig(cum, "Grey lines are 2000–2025, the dashed line is their median, red is 2026. A flat red line means little or no rain.")
     fig(maps.get("total_window"), f"September 1–{endlab}, same layout as the October map.")
@@ -290,14 +292,14 @@ def _html(cfg, h, reg, st, prov, maps, bars, cum, built) -> str:
         return f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
 
     regdf = reg.reset_index().rename(columns={
-        "region": "Region", "n": "Stations", "sep": "September % of ref. median", "oct": f"Oct 1–{end.day} % of ref. median",
+        "region": "Region", "n": "Stations", "sep": "September % of ref. median", "oct": f"{flab} % of ref. median",
         "window": f"Sep 1–{end:%b} {end.day} % of ref. median", "driest30": "Driest 30 days % of ref. median",
         "oct_top3": "Stations with a top-3 driest October"})
     provdf = pd.DataFrame()
     if len(prov):
         provdf = pd.DataFrame({
             "Station": prov["name"].str.title(), "Region": prov["region"].astype(str).map(lambda r: REGION_LABEL.get(r, r)),
-            f"Oct 1–{end.day} mm (at least)": prov["total_oct__value"],
+            f"{flab} mm (at least)": prov["total_oct__value"],
             "Oct % of ref. median (at least)": prov["total_oct__pct_of_median"],
         })
     css = """

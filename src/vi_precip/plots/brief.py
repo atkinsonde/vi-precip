@@ -17,14 +17,14 @@ from . import style
 SEP_C, WIN_C, OCT_C = "#b5b3ac", "#f08a85", "#c23a39"
 
 
-def regional_bars(reg: pd.DataFrame, path: Path, end: dt.date) -> Path:
+def regional_bars(reg: pd.DataFrame, path: Path, end: dt.date, focus_label: str | None = None) -> Path:
     """reg: index region, columns sep, oct, window (% of median), n."""
     style.apply()
     fig, ax = plt.subplots(figsize=(10, 4.2))
     x = np.arange(len(reg))
     w = 0.26
     series = [("sep", "September", SEP_C), ("window", f"Sep 1–{end:%b} {end.day}", WIN_C),
-              ("oct", f"Oct 1–{end.day}", OCT_C)]
+              ("oct", focus_label or f"Oct 1–{end.day}", OCT_C)]
     for k, (col, lab, c) in enumerate(series):
         vals = reg[col].to_numpy(dtype=float)
         bars = ax.bar(x + (k - 1) * w, vals, width=w - 0.03, color=c, label=lab, zorder=3)

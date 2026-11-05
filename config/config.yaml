@@ -6,6 +6,7 @@ analysis:
   end_date: "2026-10-26"        # last day of the target period; its month-day is used for every year
   baseline: [2000, 2025]        # inclusive; target year is always excluded from fitted/reference stats
   window_start: "09-01"         # primary window: Sep 1 .. end month-day
+  focus_start: "10-01"          # headline (focus) period: this month-day .. end date (e.g. "10-15", "09-20")
   extended_start: "08-01"       # continuous series for spells/events/onset
   download_start: "2000-01-01"  # earliest date fetched for the inventory stage
   long_record_start: 1950       # used in milestone 4

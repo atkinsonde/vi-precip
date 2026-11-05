@@ -69,6 +69,30 @@ class Config:
     def download_start(self) -> dt.date:
         return dt.date.fromisoformat(str(self.raw["analysis"]["download_start"]))
 
+    # ---- focus (headline) period ---------------------------------------
+    # The headline period runs from analysis.focus_start (MM-DD, default 10-01) to the end date.
+    # Internally it keeps the key "oct" (columns total_oct, tmax_oct, flow_oct ...) whatever its start;
+    # labels shown to readers come from focus_label / focus_label_long.
+    @property
+    def focus_start_md(self) -> tuple[int, int]:
+        return _md(str(self.raw["analysis"].get("focus_start", "10-01")))
+
+    @property
+    def focus_start(self) -> dt.date:
+        return dt.date(self.target_year, *self.focus_start_md)
+
+    @property
+    def focus_label(self) -> str:
+        """Short label, e.g. 'Oct 1–26' or 'Sep 20–Oct 26'."""
+        a, e = self.focus_start, self.end_date
+        return f"{a:%b} {a.day}–{e.day}" if a.month == e.month else f"{a:%b} {a.day}–{e:%b} {e.day}"
+
+    @property
+    def focus_label_long(self) -> str:
+        """Long label, e.g. 'October 1–26'."""
+        a, e = self.focus_start, self.end_date
+        return f"{a:%B} {a.day}–{e.day}" if a.month == e.month else f"{a:%B} {a.day} to {e:%B} {e.day}"
+
     @property
     def periods(self) -> dict[str, Period]:
         a = self.raw["analysis"]
@@ -82,8 +106,8 @@ class Config:
         # Calendar sub-periods inside the window, clipped to the end date.
         if end_md >= (9, 30):
             periods["sep"] = Period("sep", (9, 1), (9, 30))
-        if end_md >= (10, 1):
-            periods["oct"] = Period("oct", (10, 1), end_md)
+        if end_md >= self.focus_start_md:
+            periods["oct"] = Period("oct", self.focus_start_md, end_md)  # the focus period (see focus_start_md)
         return periods
 
     @property
@@ -202,5 +226,8 @@ def _validate(cfg: Config) -> None:
     ws = _md(cfg.raw["analysis"]["window_start"])
     if (end.month, end.day) < ws:
         raise ValueError("end_date falls before window_start")
+    fs = cfg.focus_start_md
+    if not (ws <= fs <= (end.month, end.day)):
+        raise ValueError(f"analysis.focus_start {fs} must lie between window_start and end_date")
     if not cfg.wet_thresholds:
         raise ValueError("thresholds.wet_mm must list at least one value")

@@ -182,7 +182,7 @@
       `<div class="v">${t.v}</div>${t.v2 ? `<div class="v2">${esc(t.v2)}</div>` : ""}<div class="s">${esc(t.s)}</div><div class="foot">${t.foot || ""}</div></div>`).join("");
     $("sum-tiles").querySelectorAll("button[data-set]").forEach((b) => (b.onclick = () => openStations(b.dataset.set)));
     if (hp) {
-      $("sum-lead").innerHTML = `From October 1 to ${M.end_label}, ${M.target_year}, the ${hp.n} weather stations across ${esc(M.domain_desc)} received about <b>${fmt(hp.oct_pct_median)}% of their typical precipitation</b>` +
+      $("sum-lead").innerHTML = `Over ${M.focus_label_long || M.oct_label}, ${M.target_year}, the ${hp.n} weather stations across ${esc(M.domain_desc)} received about <b>${fmt(hp.oct_pct_median)}% of their typical precipitation</b>` +
         (fin(hp.oct_pct_median_vi) ? ` (Vancouver Island stations: ${fmt(hp.oct_pct_median_vi)}%)` : "") +
         `. ` + (fin(hp.sep_pct_median) ? (hp.sep_pct_median >= 85 ? `September was close to typical (${fmt(hp.sep_pct_median)}%), so the dryness is mainly an October story. ` : `September was also drier than typical (${fmt(hp.sep_pct_median)}%). `) : "") +
         `<span class="note">“Typical” = each station's median for the same dates over the reference period ${B[0]}–${B[1]}. ` +
@@ -705,7 +705,7 @@
       { t: "Island Sep–Oct score (short)", k: "short_total_window_z", n: 1, f: (r) => sgn(r.short_total_window_z, 2) },
       { t: "(long)", k: "long_total_window_z", n: 1, f: (r) => sgn(r.long_total_window_z, 2) }], E.analogs);
     table($("e-ahccd"), [{ t: "Station", k: "unit_id" }, { t: "AHCCD", k: "ahccd_name" }, { t: "km", k: "km", n: 1 }, { t: "ρ AHCCD Oct", k: "rho_ahccd_oct", n: 1, f: (r) => sgn(r.rho_ahccd_oct, 2) },
-      { t: "ρ raw Oct 1–end", k: "rho_raw_oct1_end", n: 1, f: (r) => sgn(r.rho_raw_oct1_end, 2) }, { t: "r raw vs AHCCD", k: "corr_raw_vs_ahccd", n: 1, f: (r) => fmt(r.corr_raw_vs_ahccd, 2) },
+      { t: "ρ raw " + M.oct_label, k: "rho_raw_oct1_end", n: 1, f: (r) => sgn(r.rho_raw_oct1_end, 2) }, { t: "r raw vs AHCCD", k: "corr_raw_vs_ahccd", n: 1, f: (r) => fmt(r.corr_raw_vs_ahccd, 2) },
       { t: "AHCCD to", k: "ahccd_last_year", n: 1 }], E.ahccd);
   }
 

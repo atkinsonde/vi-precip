@@ -36,7 +36,7 @@ from .domain import VI_REGIONS
 log = logging.getLogger(__name__)
 
 PRECIP_MAP_METRICS = [  # metric, label, unit, family
-    ("total_oct", "Oct 1–{d} total", "mm"), ("total_window", "Sep 1–{e} total", "mm"),
+    ("total_oct", "{f} total", "mm"), ("total_window", "Sep 1–{e} total", "mm"),
     ("total_sep", "September total", "mm"), ("driest30_mm", "Driest 30 days", "mm"),
     ("driest45_mm", "Driest 45 days", "mm"), ("n_wet_scaled", "Wet days", "days"),
     ("sdii", "Wet-day intensity", "mm/day"), ("spell_max_win", "Longest dry spell", "days"),
@@ -50,11 +50,11 @@ TEMP_VARS = {"tmax": "Daily maximum", "tmin": "Daily minimum", "dtr": "Diurnal r
 WATER_CATS = ["Lowest since {b}", "2nd or 3rd lowest", "Among the lowest quarter", "Near typical (middle half)",
               "Higher than usual"]
 ENSO_METRIC_LABELS = {
-    "total_window": "Sep 1–{e} precipitation", "total_oct": "Oct 1–{d} precipitation", "total_sep": "September precipitation",
+    "total_window": "Sep 1–{e} precipitation", "total_oct": "{f} precipitation", "total_sep": "September precipitation",
     "n_wet_scaled": "Wet days", "sdii": "Wet-day intensity", "spell_max_win": "Longest dry spell",
-    "driest30_mm": "Driest 30-day total", "tmax_oct": "Oct Tmax", "tmin_oct": "Oct Tmin", "dtr_oct": "Oct diurnal range",
+    "driest30_mm": "Driest 30-day total", "tmax_oct": "{f} Tmax", "tmin_oct": "{f} Tmin", "dtr_oct": "{f} diurnal range",
     "tmax_window": "Sep 1–{e} Tmax", "tmin_window": "Sep 1–{e} Tmin", "dtr_window": "Sep 1–{e} diurnal range",
-    "flow_oct": "Oct 1–{d} river flow", "flow_sepoct": "Sep 1–{e} river flow",
+    "flow_oct": "{f} river flow", "flow_sepoct": "Sep 1–{e} river flow",
 }
 
 
@@ -150,7 +150,7 @@ class SiteBuilder:
         self.out = Path(out) if out else cfg.out_dir / "site"
         self.t, self.pdir = cfg.tables_dir, cfg.data_dir / "processed"
         e = cfg.end_date
-        self.fmt = {"d": e.day, "e": f"{e:%b} {e.day}"}
+        self.fmt = {"d": e.day, "e": f"{e:%b} {e.day}", "f": cfg.focus_label}  # {f} = focus period label
         self.sizes: dict[str, int] = {}
         self.have: dict[str, bool] = {}
 
@@ -567,7 +567,7 @@ class SiteBuilder:
                 "Vancouver Island, the Gulf Islands, the Sunshine Coast, Sea-to-Sky to Whistler and the Lower Mainland to Hope"),
             "water_desc": (self.cfg.raw.get("site") or {}).get("water_desc",
                 "south and central Vancouver Island (south of 49.8° N)"), "target_year": self.cfg.target_year, "end_date": e.isoformat(),
-            "end_label": f"{e:%b} {e.day}", "oct_label": f"Oct 1–{e.day}", "window_label": f"Sep 1–{e:%b} {e.day}",
+            "end_label": f"{e:%b} {e.day}", "oct_label": self.cfg.focus_label, "focus_label_long": self.cfg.focus_label_long, "window_label": f"Sep 1–{e:%b} {e.day}",
             "baseline": list(self.cfg.baseline), "thresholds": self.cfg.wet_thresholds,
             "regions": self.cfg.spatial.region_names, "vi_regions": VI_REGIONS,
             "built": dt.datetime.now().isoformat(timespec="minutes"), "vintage": vint, "synthetic": self.synthetic,

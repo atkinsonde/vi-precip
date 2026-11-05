@@ -28,6 +28,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="run.py", description=__doc__)
     p.add_argument("--config", help="path to config.yaml (default: config/config.yaml)")
     p.add_argument("--end-date", help="override analysis.end_date (YYYY-MM-DD)")
+    p.add_argument("--focus-start", help="start of the headline (focus) period, MM-DD (default analysis.focus_start, 10-01)")
     p.add_argument("--domain", help="spatial domain: south_coast (default), south_vi, coastal_bc, or a .geojson path")
     p.add_argument("-v", "--verbose", action="store_true")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -68,6 +69,8 @@ def main(argv: list[str] | None = None) -> int:
     if a.end_date:
         target = dt.date.fromisoformat(a.end_date).year
         cfg = cfg.with_overrides(end_date=a.end_date, target_year=target)
+    if a.focus_start:
+        cfg = cfg.with_overrides(focus_start=a.focus_start)
     cfg = cfg.with_domain(a.domain)
     _setup_logging(cfg, a.verbose)
 

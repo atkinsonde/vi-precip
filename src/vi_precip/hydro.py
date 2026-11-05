@@ -257,14 +257,16 @@ class Hydro:
 
 
 # ------------------------------------------------------------------ annual series and ranks
-def _bounds(per: str, y: int, end: dt.date):
+def _bounds(per: str, y: int, end: dt.date, focus_md: tuple[int, int] = (10, 1)):
+    """Period bounds in year y: "oct" = focus period (focus_md to end), "sepoct" = Sep 1 to end, "last7"."""
     e = pd.Timestamp(y, end.month, end.day)
     if per == "last7":
         return e - pd.Timedelta(days=6), e
-    return (pd.Timestamp(y, 10, 1) if per == "oct" else pd.Timestamp(y, 9, 1)), e
+    return (pd.Timestamp(y, *focus_md) if per == "oct" else pd.Timestamp(y, 9, 1)), e
 
 
-def annual(d: pd.DataFrame, par: str, end: dt.date, max_missing: dict) -> pd.DataFrame:
+def annual(d: pd.DataFrame, par: str, end: dt.date, max_missing: dict,
+           focus_md: tuple[int, int] = (10, 1)) -> pd.DataFrame:
     s = d[d["param"] == par].set_index("date")["value"]
     s = s[~s.index.duplicated(keep="first")]
     rows = []
@@ -272,7 +274,7 @@ def annual(d: pd.DataFrame, par: str, end: dt.date, max_missing: dict) -> pd.Dat
         return pd.DataFrame(columns=["year", "period", "value"])
     for y in range(s.index.min().year, end.year + 1):
         for per in ("oct", "sepoct", "last7"):
-            a, b = _bounds(per, y, end)
+            a, b = _bounds(per, y, end, focus_md)
             sub = s.loc[a:b]
             if (b - a).days + 1 - sub.notna().sum() <= int(max_missing[per]):
                 rows.append({"year": y, "period": per, "value": float(sub.mean())})
@@ -326,13 +328,13 @@ def run(cfg: Config, refresh_recent: bool = False, session=None) -> dict[str, Pa
             log.error("%s: %s", r["station"], ex)
             continue
         par = "flow" if (d["param"] == "flow").any() and not r["is_lake"] else "level"
-        a = annual(d, par, end, S["max_missing"])
+        a = annual(d, par, end, S["max_missing"], cfg.focus_start_md)
         if a.empty:
             continue
         rk = station_ranks(a, par, ty, S["baseline_start"])
         if not rk.get("oct_n_base") or rk["oct_n_base"] < S["min_years_map"]:
             continue
-        a0, b0 = _bounds("oct", ty, end)
+        a0, b0 = _bounds("oct", ty, end, cfg.focus_start_md)
         src = d[(d["param"] == par) & d["date"].between(a0, b0)]["source"]
         rows.append({**r.to_dict(), "param": par, "first_year": int(a["year"].min()), **rk,
                      "baseline_start": S["baseline_start"], "oct_provisional_days": int((src == "provisional").sum())})
@@ -348,7 +350,8 @@ def run(cfg: Config, refresh_recent: bool = False, session=None) -> dict[str, Pa
 
             ext = [md.bbox[0] - 0.3, md.bbox[1] - 0.15, md.bbox[2] + 0.3, min(md.bbox[3], md.lat_max or 99) + 0.15]
             mp = make_map(ranks.copy(), cfg.figures_dir, end,
-                          {"target_year": ty, "baseline_start": S["baseline_start"], "map_extent": ext},
+                          {"target_year": ty, "baseline_start": S["baseline_start"], "map_extent": ext,
+                           "focus_label": cfg.focus_label, "focus_label_long": cfg.focus_label_long},
                           basemap=load_basemap(cfg, bbox=ext) or {"land": [], "coast": []})
             paths |= {f"hydro_map_{k}": v for k, v in mp.items()}
         except Exception as ex:  # the map is a convenience; the tables are the product
@@ -366,7 +369,7 @@ def run(cfg: Config, refresh_recent: bool = False, session=None) -> dict[str, Pa
         except Exception as ex:
             log.error("%s: %s", r["station"], ex)
             continue
-        a = annual(d, "flow", end, S["max_missing"])
+        a = annual(d, "flow", end, S["max_missing"], cfg.focus_start_md)
         a = a[a["year"] >= S["enso_start"]]
         n = a[(a["period"] == "oct") & (a["year"] < ty)]["year"].nunique()
         if n < S["min_years_enso"]:

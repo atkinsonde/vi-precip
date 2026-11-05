@@ -52,7 +52,7 @@ def _max_run(mask: np.ndarray) -> int:
 
 def periods(cfg: Config) -> dict[str, tuple[tuple[int, int], tuple[int, int]]]:
     e = (cfg.end_date.month, cfg.end_date.day)
-    return {"oct": ((10, 1), e), "window": ((9, 1), e), "sep": ((9, 1), (9, 30))}
+    return {"oct": (cfg.focus_start_md, e), "window": ((9, 1), e), "sep": ((9, 1), (9, 30))}  # "oct" = focus period
 
 
 def period_stats(d: pd.DataFrame, years: list[int], pers: dict) -> pd.DataFrame:
@@ -184,7 +184,7 @@ def run(cfg: Config) -> dict[str, Path]:
     an.to_csv(paths["temperature_anomalies"], index=False)
     if len(an):
         g = an[an["period"] == "oct"].groupby("var")
-        print(f"\nTemperature, Oct 1–{cfg.end_date.day} {cfg.target_year} (median of {g.size().max()} units):")
+        print(f"\nTemperature, {cfg.focus_label} {cfg.target_year} (median of {g.size().max()} units):")
         print(pd.DataFrame({"anom_C": g["anom"].median().round(2), "top3_warm": g["rank_high"].apply(lambda r: int((r <= 3).sum())),
                             "median_rank": g["rank_high"].median()}).to_string())
     return paths

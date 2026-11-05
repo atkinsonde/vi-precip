@@ -185,10 +185,10 @@ def make_map(r: pd.DataFrame, out: Path, end: dt.date, S: dict, basemap=None) ->
                     style="italic", ha=ha, va=va, zorder=3)
 
     # ---- title
-    fig.text(0.03, 1 - 0.22 / H, f"River flows on southern Vancouver Island, October 1–{end.day}, {ty}",
+    fig.text(0.03, 1 - 0.22 / H, f"River flows on southern Vancouver Island, {S.get('focus_label_long', f'October 1–{end.day}')}, {ty}",
              fontsize=14, fontweight="bold", color=INK, ha="left", va="top")
     fig.text(0.03, 1 - 0.58 / H,
-             f"Average flow (circles) or lake level (squares) over October 1–{end.day}, ranked against the same dates\n"
+             f"Average flow (circles) or lake level (squares) over {S.get('focus_label_long', f'October 1–{end.day}')}, ranked against the same dates\n"
              f"in every year since {b0} at each station. Numbers refer to the list below.",
              fontsize=8.4, color=INK2, ha="left", va="top")
 
@@ -208,10 +208,10 @@ def make_map(r: pd.DataFrame, out: Path, end: dt.date, S: dict, basemap=None) ->
         kax.text(col + 0.96, row, rank_words(s["oct_rank_base"], s["oct_n_base"]), ha="right", va="center",
                  fontsize=6.9, color=INK, fontweight="bold" if s["cat"] <= 1 else "normal")
     kax.text(0.06, -0.85, "Station", fontsize=6.6, color=INK2, ha="left", va="center")
-    kax.text(0.96, -0.85, f"Oct 1–{end.day} rank since {b0}", fontsize=6.6, color=INK2, ha="right", va="center")
+    kax.text(0.96, -0.85, f"{S.get('focus_label', f'Oct 1–{end.day}')} rank since {b0}", fontsize=6.6, color=INK2, ha="right", va="center")
     if nrow < len(r):
         kax.text(1.06, -0.85, "Station", fontsize=6.6, color=INK2, ha="left", va="center")
-        kax.text(1.96, -0.85, f"Oct 1–{end.day} rank since {b0}", fontsize=6.6, color=INK2, ha="right", va="center")
+        kax.text(1.96, -0.85, f"{S.get('focus_label', f'Oct 1–{end.day}')} rank since {b0}", fontsize=6.6, color=INK2, ha="right", va="center")
 
     # ---- legend
     counts = r["cat"].value_counts()
