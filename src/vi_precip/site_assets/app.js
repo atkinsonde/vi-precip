@@ -1,4 +1,24 @@
-/* vi-precip dashboard. Plain JavaScript + Plotly; all data precomputed in window.VIP. */
+/* vi-precip dashboard. Plain JavaScript + Plotly; all data precomputed in window.VIP.
+
+   Data (written by src/vi_precip/site.py into data/*.js):
+     VIP.meta    labels, dates, headline numbers, basemaps, region grid, guide text (meta.js)
+     VIP.precip  precipitation stations and every measure x threshold      (precip.js)
+     VIP.temp    temperature stations, Tmax/Tmin/DTR x period              (temp.js)
+     VIP.water   river and lake gauge ranks                                (water.js)
+     VIP.enso    ENSO tests, series, regressions, composites, station maps (enso.js)
+     VIP["st_<id>"] one station's year-by-year series and daily curves (data/stations/<id>.js, loaded on demand)
+
+   Sections (search for the "-- NAME" marker):
+     -- theme          light/dark switch and colour tokens (colours themselves live in style.css)
+     -- maps           shared map drawing: basemap, extent, projection
+     -- helpers        selects, sortable tables, station loader, rank wording
+     -- header         title-block date line
+     -- SUMMARY        headline paragraph, summary boxes, map, "rain since Sep 1"
+     -- help blurbs    short notes next to measures (text comes from docs/GUIDE.md)
+     -- regions        region map and the "stations included" pop-up
+     -- MAPS / STATIONS / WATER / COHERENCE / ENSO / METHODS   one block per tab
+     -- routing        which function draws which tab
+*/
 (function () {
   "use strict";
   const V = window.VIP || {};
@@ -13,7 +33,7 @@
   const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
   const rendered = {};
 
-  // ------------------------------------------------------------ theme
+  // ------------------------------------------------------------ -- theme
   const root = document.documentElement;
   try { const t = localStorage.getItem("vip-theme"); if (t) root.dataset.theme = t; } catch (e) { /* storage blocked */ }
   $("theme").addEventListener("click", () => {
@@ -50,7 +70,7 @@
   const cfg = { displaylogo: false, responsive: true, modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d"] };
   function plot(id, data, layout) { Plotly.react($(id), data, layout, cfg); }
 
-  // ------------------------------------------------------------ maps (cartesian lon/lat with Natural Earth land)
+  // ------------------------------------------------------------ -- maps (cartesian lon/lat with Natural Earth land)
   function basemapTraces(bm, noFill) {
     const c = C();
     const tr = [];
@@ -82,7 +102,7 @@
     });
   }
 
-  // ------------------------------------------------------------ helpers for data
+  // ------------------------------------------------------------ -- helpers for data
   const P = V.precip, T = V.temp, W = V.water, E = V.enso;
   const thrs = (M.thresholds || [1, 0.2]).map((t) => String(+t));
   const thr0 = thrs[0];
@@ -134,14 +154,14 @@
       tier: u.tier[i], status: u.status[i], kind: u.kind[i], members: u.members[i], first: u.first_valid_year[i] }));
   }
 
-  // ------------------------------------------------------------ header
+  // ------------------------------------------------------------ -- header
   const B = M.baseline || [2000, 2025];
   $("vintage").textContent = `${M.window_label || ""}, ${M.target_year || ""} · reference period ${B[0]}–${B[1]} · data through ${M.end_date || "?"}` +
     (M.vintage && M.vintage.built ? ` · downloaded ${M.vintage.built.slice(0, 16).replace("T", " ")}` : "");
   $("foot-built").textContent = "Page built " + (M.built || "").replace("T", " ") + ".";
   if (M.synthetic) $("synthetic").innerHTML = '<div class="banner"><b>Synthetic test data.</b> This build was made from simulated services for testing the page; none of the numbers are real.</div>';
 
-  // ------------------------------------------------------------ SUMMARY
+  // ------------------------------------------------------------ -- SUMMARY
   function pctColour(p) { // % of median -> diverging colour value (log2 ratio)
     return fin(p) && p > 0 ? Math.max(-2, Math.min(2, Math.log2(p / 100))) : null;
   }
@@ -237,7 +257,7 @@
     se.innerHTML = t;
   }
   function rpTxt(r) { return !fin(r) ? "–" : r > 200 ? "rarer than 1-in-200" : r < 2 ? "common (about 1-in-" + fmt(r, 1) + ")" : "about a 1-in-" + fmt(r) + " event"; }
-  // ------------------------------------------------------------ help blurbs (from docs/GUIDE.md)
+  // ------------------------------------------------------------ -- help blurbs (from docs/GUIDE.md)
   // M.help maps a measure key (e.g. "sdii") to the first paragraph under its {#key} heading in the guide.
   function setHelp(id, key, title) {
     const t = (M.help || {})[key];
@@ -252,7 +272,7 @@
     setTimeout(() => { const g = document.getElementById("g-" + key); if (g) g.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60);
   }
 
-  // ------------------------------------------------------------ regions + "stations included" dialog
+  // ------------------------------------------------------------ -- regions + "stations included" dialog
   const REGCOL = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"];
   function regionTraces() {
     const G = M.regions_grid;
@@ -336,7 +356,7 @@
     if (noteId) $(noteId).textContent = `Grey: range and middle 80% of ${q.n_years} reference years (${B[0]}–${B[1]}); dashed: median.` + (q.target_missing ? ` ${q.target_missing} day(s) missing this year.` : "");
   }
 
-  // ------------------------------------------------------------ MAPS
+  // ------------------------------------------------------------ -- MAPS
   function initMaps() {
     const vars = [];
     if (P) vars.push(["precip", "Precipitation"]);
@@ -434,7 +454,7 @@
     table($("m-table"), cols, sorted);
   }
 
-  // ------------------------------------------------------------ STATIONS
+  // ------------------------------------------------------------ -- STATIONS
   function initStations() {
     if (!P) { $("tab-stations").innerHTML = '<div class="empty">No station data in this build.</div>'; return; }
     const u = unitRows();
@@ -513,7 +533,7 @@
       { t: "Rank (driest end = 1)", k: "rank", n: 1, f: (r) => rankText(r.rank, r.n, "driest") }], rows);
   }
 
-  // ------------------------------------------------------------ WATER
+  // ------------------------------------------------------------ -- WATER
   const WCOL = ["#8f2a2a", "#e34948", "#f6a8a2", "#f0efec", "#6da7ec"];
   function initWater() {
     if (!W) { $("tab-water").innerHTML = '<div class="empty">No river or lake data in this build.</div>'; return; }
@@ -562,7 +582,7 @@
     $("w-fig").innerHTML = pngs.length ? "Print-ready map: " + pngs.map((f) => `<a href="figures/${esc(f)}">${esc(f)}</a>`).join(", ") : "";
   }
 
-  // ------------------------------------------------------------ COHERENCE
+  // ------------------------------------------------------------ -- COHERENCE
   function initCoherence() {
     if (!P) return;
     fillSelect($("c-metric"), [["total_oct", M.oct_label + " total"], ["total_window", M.window_label + " total"], ["total_sep", "September total"], ["driest30_mm", "Driest 30 days"], ["n_wet_scaled", "Wet days"], ["sdii", "Wet-day intensity"]]);
@@ -607,7 +627,7 @@
     table($("c-table"), [{ t: "Region", k: "r" }, { t: "Stations", k: "n", n: 1 }, { t: "Median % of ref. median", k: "pct", n: 1, f: (x) => fmt(x.pct) }, { t: "Top-3 driest", k: "top3", n: 1 }, { t: "Median rank", k: "rank", n: 1, f: (x) => fmt(x.rank, 1) }], reg);
   }
 
-  // ------------------------------------------------------------ ENSO
+  // ------------------------------------------------------------ -- ENSO
   const REC_LAB = { short: `Short record (${B[0]}–${B[1]})`, long: "Long record (1950 onward)", rivers: "Natural rivers, coastal BC" };
   const REG_LAB = { island: "Vancouver Island", all: "Whole domain", coastal: "Coastal BC" };
   let gridIdx = null;
@@ -734,7 +754,7 @@
       { t: "AHCCD to", k: "ahccd_last_year", n: 1 }], E.ahccd);
   }
 
-  // ------------------------------------------------------------ METHODS
+  // ------------------------------------------------------------ -- METHODS
   function renderMethods() {
     const s = stationSet("precip");
     if (s) stationMap("meth-regions", s);
@@ -744,7 +764,7 @@
     $("buildinfo").innerHTML = kv.map((x) => `<div>${esc(x[0])}</div><div>${esc(x[1])}</div>`).join("");
   }
 
-  // ------------------------------------------------------------ routing
+  // ------------------------------------------------------------ -- routing
   const tabs = ["summary", "maps", "stations", "water", "coherence", "enso", "guide", "methods"];
   const init = { maps: initMaps, stations: initStations, water: initWater, coherence: initCoherence, enso: initEnso };
   const draw = { summary: renderSummary, maps: () => P && renderMaps(), stations: () => P && renderStation(), water: () => W && renderWater(), coherence: () => P && renderCoherence(), enso: () => E && renderEnso(), methods: renderMethods,
