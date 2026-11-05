@@ -24,7 +24,8 @@ PCT_BOUNDS = [0, 5, 10, 20, 35, 45, 55, 65, 80, 90, 95, 100]
 
 
 def percentile_map(wide: pd.DataFrame, metric: str, basemap, bbox, path: Path, title: str, label_col: str | None = None,
-                   label_fmt: str = "{:.0f}%") -> Path:
+                   label_fmt: str = "{:.0f}%", years: tuple[int, int, int] = (2026, 2000, 2025)) -> Path:
+    # years = (target year, reference start, reference end), from the Config at the call site
     """wide must hold unit rows with lon, lat, status and f'{metric}__pctl' (0-100, low = dry)."""
     style.apply()
     cmap = ListedColormap(DRY + [NEUTRAL] + WET)
@@ -53,7 +54,7 @@ def percentile_map(wide: pd.DataFrame, metric: str, basemap, bbox, path: Path, t
     fig.subplots_adjust(left=0.04, right=0.92, top=0.88, bottom=0.1, wspace=0.08)
     cax = fig.add_axes([0.94, 0.16, 0.011, 0.66])
     cb = fig.colorbar(sm, cax=cax, ticks=PCT_BOUNDS)
-    cb.set_label("Percentile of 2026 within 2000–2025 (low = dry)", fontsize=7)
+    cb.set_label(f"Percentile of {years[0]} within {years[1]}–{years[2]} (low = dry)", fontsize=7)
     cb.ax.tick_params(labelsize=6)
     handles = [Line2D([], [], ls="", marker="o", ms=6, mfc=NEUTRAL, mec=style.TEXT_2, label="final (Tier 1–2)"),
                Line2D([], [], ls="", marker="D", ms=5.5, mfc=NEUTRAL, mec=style.TEXT_2,

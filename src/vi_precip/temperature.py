@@ -20,7 +20,7 @@ import pandas as pd
 
 from . import composites
 from .composites import haversine_km
-from .config import Config
+from .config import Config, write_stamp
 
 log = logging.getLogger(__name__)
 VARS = ("tmax", "tmin", "dtr")
@@ -52,7 +52,8 @@ def _max_run(mask: np.ndarray) -> int:
 
 def periods(cfg: Config) -> dict[str, tuple[tuple[int, int], tuple[int, int]]]:
     e = (cfg.end_date.month, cfg.end_date.day)
-    return {"oct": (cfg.focus_start_md, e), "window": ((9, 1), e), "sep": ((9, 1), (9, 30))}  # "oct" = focus period
+    # "oct" = focus period, "window" = window start to end date, "sep" = calendar September
+    return {"oct": (cfg.focus_start_md, e), "window": (cfg.window_start_md, e), "sep": ((9, 1), (9, 30))}
 
 
 def period_stats(d: pd.DataFrame, years: list[int], pers: dict) -> pd.DataFrame:
@@ -182,6 +183,7 @@ def run(cfg: Config) -> dict[str, Path]:
     units.to_csv(paths["temperature_units"], index=False)
     stats.to_csv(paths["temperature_stats"], index=False)
     an.to_csv(paths["temperature_anomalies"], index=False)
+    write_stamp(cfg, "temperature")
     if len(an):
         g = an[an["period"] == "oct"].groupby("var")
         print(f"\nTemperature, {cfg.focus_label} {cfg.target_year} (median of {g.size().max()} units):")

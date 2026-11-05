@@ -19,3 +19,18 @@ def test_focus_start_validated(cfg):
 
     with pytest.raises(ValueError):
         _validate(cfg.with_overrides(focus_start="11-01"))
+
+
+def test_window_labels_follow_config(cfg):
+    c = cfg.with_overrides(end_date="2026-10-31")
+    assert c.window_label == "Sep 1–Oct 31" and c.end_label == "Oct 31" and c.focus_label == "Oct 1–31"
+    assert temperature.periods(c)["window"] == ((9, 1), (10, 31))
+
+
+def test_stale_stage_detection(cfg):
+    from vi_precip.config import stale_stages, write_stamp
+
+    write_stamp(cfg, "metrics")
+    assert stale_stages(cfg) == {}
+    later = cfg.with_overrides(end_date="2026-10-31")
+    assert stale_stages(later)["metrics"]["end_date"] == ("2026-10-26", "2026-10-31")

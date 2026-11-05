@@ -69,7 +69,8 @@ def _plot_stations(ax, inv: pd.DataFrame, composite_ids: set[str], label: pd.Ser
             )
 
 
-def station_map(inv: pd.DataFrame, proposals: pd.DataFrame, basemap, bbox, path: Path, title: str) -> Path:
+def station_map(inv: pd.DataFrame, proposals: pd.DataFrame, basemap, bbox, path: Path, title: str,
+                target_year: int = 2026) -> Path:
     style.apply()
     comp_ids = set(proposals["climate_id"]) if len(proposals) else set()
     fig, axes = plt.subplots(1, 2, figsize=(14, 5.3), gridspec_kw={"width_ratios": [1.45, 1]})
@@ -90,11 +91,11 @@ def station_map(inv: pd.DataFrame, proposals: pd.DataFrame, basemap, bbox, path:
     counts = inv["tier"].value_counts().reindex([1, 2, 3], fill_value=0)
     handles = [
         Line2D([], [], ls="", marker="o", ms=6, mfc=style.TIER_COLOR[1], mec=style.TIER_EDGE[1],
-               label=f"Tier 1 — near-complete baseline + 2026 (n={counts[1]})"),
+               label=f"Tier 1 — near-complete baseline + {target_year} (n={counts[1]})"),
         Line2D([], [], ls="", marker="o", ms=6, mfc=style.TIER_COLOR[2], mec=style.TIER_EDGE[2],
-               label=f"Tier 2 — partial baseline + 2026 (n={counts[2]})"),
+               label=f"Tier 2 — partial baseline + {target_year} (n={counts[2]})"),
         Line2D([], [], ls="", marker="o", ms=4.5, mfc=style.TIER_COLOR[3], mec=style.TIER_EDGE[3],
-               label=f"Tier 3 — insufficient or no valid 2026 (n={counts[3]})"),
+               label=f"Tier 3 — insufficient or no valid {target_year} (n={counts[3]})"),
         Line2D([], [], ls="", marker="o", ms=10, mfc="none", mec=style.CAT[1], label="Proposed composite member"),
         Line2D([], [], color=style.MUTED, lw=0.8, ls=(0, (3, 2)), label="Region polygons / VI spine (dotted)"),
     ]
@@ -186,7 +187,7 @@ def timeline(comp: pd.DataFrame, inv: pd.DataFrame, target_year: int, path: Path
     cb.set_label("Fraction of window days with valid daily precipitation", fontsize=7)
     cb.ax.tick_params(labelsize=6)
     ax.set_title(
-        "Data coverage in the Sep 1 – end-date window (white dot = window total valid; outlined = target year)",
+        "Data coverage in the analysis window (white dot = window total valid; outlined = target year)",
         loc="left", fontsize=9,
     )
     fig.tight_layout()

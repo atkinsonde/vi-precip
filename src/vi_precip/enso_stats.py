@@ -44,7 +44,7 @@ import pandas as pd
 from scipy import stats
 
 from . import indices as idx_mod
-from .config import Config
+from .config import Config, write_stamp
 from .domain import VI_REGIONS
 
 log = logging.getLogger(__name__)
@@ -584,6 +584,7 @@ def run(cfg: Config) -> dict[str, Path]:
                "n_grid_q10": int((res["grid"]["q_bh"] <= 0.10).sum()) if len(res["grid"]) else 0}
     (out / "summary.json").write_text(json.dumps(summary, indent=2, default=float))
     paths["enso_summary"] = out / "summary.json"
+    write_stamp(cfg, "enso")
     for rec, r in prim.items():
         if rec == "spec":
             continue

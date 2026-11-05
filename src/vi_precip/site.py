@@ -36,7 +36,7 @@ from .domain import VI_REGIONS
 log = logging.getLogger(__name__)
 
 PRECIP_MAP_METRICS = [  # metric, label, unit, family
-    ("total_oct", "{f} total", "mm"), ("total_window", "Sep 1–{e} total", "mm"),
+    ("total_oct", "{f} total", "mm"), ("total_window", "{w} total", "mm"),
     ("total_sep", "September total", "mm"), ("driest30_mm", "Driest 30 days", "mm"),
     ("driest45_mm", "Driest 45 days", "mm"), ("n_wet_scaled", "Wet days", "days"),
     ("sdii", "Wet-day intensity", "mm/day"), ("spell_max_win", "Longest dry spell", "days"),
@@ -50,11 +50,11 @@ TEMP_VARS = {"tmax": "Daily maximum", "tmin": "Daily minimum", "dtr": "Diurnal r
 WATER_CATS = ["Lowest since {b}", "2nd or 3rd lowest", "Among the lowest quarter", "Near typical (middle half)",
               "Higher than usual"]
 ENSO_METRIC_LABELS = {
-    "total_window": "Sep 1–{e} precipitation", "total_oct": "{f} precipitation", "total_sep": "September precipitation",
+    "total_window": "{w} precipitation", "total_oct": "{f} precipitation", "total_sep": "September precipitation",
     "n_wet_scaled": "Wet days", "sdii": "Wet-day intensity", "spell_max_win": "Longest dry spell",
     "driest30_mm": "Driest 30-day total", "tmax_oct": "{f} Tmax", "tmin_oct": "{f} Tmin", "dtr_oct": "{f} diurnal range",
-    "tmax_window": "Sep 1–{e} Tmax", "tmin_window": "Sep 1–{e} Tmin", "dtr_window": "Sep 1–{e} diurnal range",
-    "flow_oct": "{f} river flow", "flow_sepoct": "Sep 1–{e} river flow",
+    "tmax_window": "{w} Tmax", "tmin_window": "{w} Tmin", "dtr_window": "{w} diurnal range",
+    "flow_oct": "{f} river flow", "flow_sepoct": "{w} river flow",
 }
 
 
@@ -222,8 +222,11 @@ class SiteBuilder:
         self.out = Path(out) if out else cfg.out_dir / "site"
         self.t, self.pdir = cfg.tables_dir, cfg.data_dir / "processed"
         e = cfg.end_date
-        self.fmt = {"d": e.day, "e": f"{e:%b} {e.day}", "f": cfg.focus_label}  # {f} = focus period label
+        self.fmt = {"d": e.day, "e": cfg.end_label, "f": cfg.focus_label, "w": cfg.window_label}  # {f} focus, {w} window
         self.sizes: dict[str, int] = {}
+        # appended to every data/asset URL (?v=...) so browsers and web caches fetch the new files after a rebuild
+        self.build_id = dt.datetime.now().strftime("%Y%m%d%H%M%S")
+        self.stale: dict = {}
         self.have: dict[str, bool] = {}
 
     def lab(self, s: str) -> str:
@@ -376,7 +379,7 @@ class SiteBuilder:
         y, end = self.cfg.target_year, self.cfg.end_date
         base = self.cfg.baseline_years
         proc = self.pdir / "daily"
-        start_md, end_md = (9, 1), (end.month, end.day)
+        start_md, end_md = self.cfg.window_start_md, (end.month, end.day)
         ndays = (dt.date(y, *end_md) - dt.date(y, *start_md)).days + 1
         n = 0
         for uid in precip["units"]["unit_id"]:
@@ -429,7 +432,7 @@ class SiteBuilder:
                     if len(c) == ndays and miss <= 2:
                         curves.append(c)
                 c, miss = _cumulative(d, y, start_md, end_md)
-                cum = {"ndays": ndays, "start": f"{y}-09-01", "n_years": len(curves)}
+                cum = {"ndays": ndays, "start": dt.date(y, *start_md).isoformat(), "n_years": len(curves)}
                 if curves:
                     A = np.vstack(curves)
                     cum |= {"p10": np.percentile(A, 10, axis=0).round(1), "p50": np.median(A, axis=0).round(1),
@@ -589,7 +592,7 @@ class SiteBuilder:
         html = (src / "index.html").read_text(encoding="utf-8")
         S = self.site_text()
         for k, v in {"TITLE": self.title(), "MAIN": S["title"], "TAGLINE": S["tagline"], "FEATURE": S["feature"],
-                     "AUTHOR": S["author"], "AFFIL": S["affiliation"], "EMAIL": S["email"]}.items():
+                     "AUTHOR": S["author"], "AFFIL": S["affiliation"], "EMAIL": S["email"], "V": self.build_id}.items():
             html = html.replace("{{" + k + "}}", v)
         (self.out / "index.html").write_text(html, encoding="utf-8")
         pj = a / "plotly.min.js"
@@ -622,6 +625,19 @@ class SiteBuilder:
         return f"{S['title']} · {S['feature']}"
 
     def build(self) -> Path:
+        # Refuse to mix dates: every stage's recorded end date / focus start / baseline must match
+        # the current configuration (config.yaml, then any --end-date / --focus-start switches).
+        from .config import stale_stages
+
+        stale = stale_stages(self.cfg)
+        if stale:
+            lines = [f"  {st}: " + ", ".join(f"{k} {a} (now {b})" for k, (a, b) in d.items()) for st, d in stale.items()]
+            msg = ("These stages were last run with different dates than the current configuration:\n" + "\n".join(lines) +
+                   "\nRerun them (python run.py all, or the stages listed) before building the site.")
+            if not self.cfg.raw.get("site", {}).get("allow_stale", False):
+                raise SystemExit(msg)
+            log.warning(msg)
+        self.stale = stale
         self.out.mkdir(parents=True, exist_ok=True)
         for sub in ("data/stations", "data/csv"):
             shutil.rmtree(self.out / sub, ignore_errors=True)
@@ -647,12 +663,16 @@ class SiteBuilder:
             bms["enso"] = _basemap(self.cfg, [sm["lon"].min() - 0.5, sm["lat"].min() - 0.3,
                                               sm["lon"].max() + 0.5, sm["lat"].max() + 0.3])
         meta = {
-            "title": self.title(), "regions_grid": self.regions(bms["precip"]),
+            "title": self.title(), "regions_grid": self.regions(bms["precip"]), "stale": self.stale, "build_id": self.build_id,
             "domain_desc": (self.cfg.raw.get("site") or {}).get("domain_desc",
                 "Vancouver Island, the Gulf Islands, the Sunshine Coast, Sea-to-Sky to Whistler and the Lower Mainland to Hope"),
             "water_desc": (self.cfg.raw.get("site") or {}).get("water_desc",
                 "south and central Vancouver Island (south of 49.8° N)"), "target_year": self.cfg.target_year, "end_date": e.isoformat(),
-            "end_label": f"{e:%b} {e.day}", "oct_label": self.cfg.focus_label, "focus_label_long": self.cfg.focus_label_long, "window_label": f"Sep 1–{e:%b} {e.day}",
+            # all date labels come from Config (config.yaml, then --end-date / --focus-start)
+            "end_label": self.cfg.end_label, "oct_label": self.cfg.focus_label, "focus_label_long": self.cfg.focus_label_long,
+            "window_label": self.cfg.window_label, "window_label_long": self.cfg.window_label_long,
+            "window_start": self.cfg.window_start.isoformat(), "window_start_label": self.cfg.window_start_label,
+            "focus_start": self.cfg.focus_start.isoformat(),
             "baseline": list(self.cfg.baseline), "thresholds": self.cfg.wet_thresholds,
             "regions": self.cfg.spatial.region_names, "vi_regions": VI_REGIONS,
             "built": dt.datetime.now().isoformat(timespec="minutes"), "vintage": vint, "synthetic": self.synthetic,

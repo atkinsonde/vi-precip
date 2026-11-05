@@ -93,6 +93,40 @@ class Config:
         a, e = self.focus_start, self.end_date
         return f"{a:%B} {a.day}–{e.day}" if a.month == e.month else f"{a:%B} {a.day} to {e:%B} {e.day}"
 
+    # ---- window and date labels ----------------------------------------
+    # Every date shown anywhere (site, briefing page, figures) comes from these, so changing
+    # analysis.end_date / window_start / focus_start in config.yaml (or --end-date / --focus-start)
+    # changes every label as well as every calculation.
+    @property
+    def window_start_md(self) -> tuple[int, int]:
+        return _md(self.raw["analysis"]["window_start"])
+
+    @property
+    def window_start(self) -> dt.date:
+        return dt.date(self.target_year, *self.window_start_md)
+
+    @property
+    def end_label(self) -> str:
+        """e.g. 'Oct 26'."""
+        return f"{self.end_date:%b} {self.end_date.day}"
+
+    @property
+    def window_start_label(self) -> str:
+        """e.g. 'Sep 1' (short) - used in axis titles such as 'mm since Sep 1'."""
+        return f"{self.window_start:%b} {self.window_start.day}"
+
+    @property
+    def window_label(self) -> str:
+        """e.g. 'Sep 1–Oct 26'."""
+        a, e = self.window_start, self.end_date
+        return f"{a:%b} {a.day}–{e.day}" if a.month == e.month else f"{a:%b} {a.day}–{e:%b} {e.day}"
+
+    @property
+    def window_label_long(self) -> str:
+        """e.g. 'September 1 to October 26'."""
+        a, e = self.window_start, self.end_date
+        return f"{a:%B} {a.day}–{e.day}" if a.month == e.month else f"{a:%B} {a.day} to {e:%B} {e.day}"
+
     @property
     def periods(self) -> dict[str, Period]:
         a = self.raw["analysis"]
@@ -104,7 +138,7 @@ class Config:
             "extended": Period("extended", es, end_md),
         }
         # Calendar sub-periods inside the window, clipped to the end date.
-        if end_md >= (9, 30):
+        if ws <= (9, 1) and end_md >= (9, 30):  # all of September, when the window contains it
             periods["sep"] = Period("sep", (9, 1), (9, 30))
         if end_md >= self.focus_start_md:
             periods["oct"] = Period("oct", self.focus_start_md, end_md)  # the focus period (see focus_start_md)
@@ -231,3 +265,46 @@ def _validate(cfg: Config) -> None:
         raise ValueError(f"analysis.focus_start {fs} must lie between window_start and end_date")
     if not cfg.wet_thresholds:
         raise ValueError("thresholds.wet_mm must list at least one value")
+
+
+# ---------------------------------------------------------------- stage stamps
+# Every stage that depends on the analysis dates records the dates it ran with in
+# outputs/stage_stamps.json. The site builder compares them with the current configuration, so a
+# dashboard can never silently mix results computed for different end dates (for example after the
+# end date was changed in config.yaml but only some stages were rerun).
+STAMP_KEYS = ("end_date", "focus_start", "window_start", "baseline", "target_year")
+
+
+def date_settings(cfg: "Config") -> dict:
+    return {"end_date": cfg.end_date.isoformat(), "focus_start": "%02d-%02d" % cfg.focus_start_md,
+            "window_start": str(cfg.raw["analysis"]["window_start"]), "baseline": list(cfg.baseline),
+            "target_year": cfg.target_year}
+
+
+def write_stamp(cfg: "Config", stage: str) -> None:
+    import json
+
+    p = cfg.out_dir / "stage_stamps.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        st = json.loads(p.read_text()) if p.exists() else {}
+    except ValueError:
+        st = {}
+    st[stage] = {**date_settings(cfg), "ran": dt.datetime.now().isoformat(timespec="seconds")}
+    p.write_text(json.dumps(st, indent=2))
+
+
+def stale_stages(cfg: "Config") -> dict[str, dict]:
+    """Stages whose recorded dates differ from the current configuration: {stage: {key: (ran_with, now)}}."""
+    import json
+
+    p = cfg.out_dir / "stage_stamps.json"
+    if not p.exists():
+        return {}
+    now = date_settings(cfg)
+    out = {}
+    for stage, rec in json.loads(p.read_text()).items():
+        diff = {k: (rec.get(k), now[k]) for k in STAMP_KEYS if rec.get(k) != now[k]}
+        if diff:
+            out[stage] = diff
+    return out

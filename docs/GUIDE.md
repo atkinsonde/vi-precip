@@ -29,14 +29,14 @@ The headline period: from the focus start date (October 1 by default; `analysis.
 
 ### Window {#window}
 
-September 1 to the end date. Wet days, dry spells, intensity and the driest 30/45 days are all
+The window start (`analysis.window_start`, September 1 by default) to the end date. Wet days, dry spells, intensity and the driest 30/45 days are all
 measured inside this window.
 
 ### Rank {#rank}
 
 Where the current year falls among the reference years plus itself. "3rd driest of 27" means two
-of the 26 reference years were drier. Ties share a rank. A rank only says "since 2000" (or since
-the stated year); it is not a record unless the full station history is checked.
+of the 26 reference years were drier. Ties share a rank. A rank only says "since the start of the reference
+period" (or since the stated year); it is not a record unless the full station history is checked.
 
 ### % of typical {#pct}
 

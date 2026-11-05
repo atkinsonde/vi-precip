@@ -131,9 +131,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if a.cmd == "all":
         from . import enso_stats, hydro, indices, longrecord, site, temperature
-        paths = pipeline.run_inventory(cfg, refresh_recent=True)
-        paths |= pipeline.run_metrics(cfg)
-        paths |= temperature.run(cfg)
+        print(f"Dates: end {cfg.end_date}, focus {cfg.focus_label}, "
+              f"reference {cfg.baseline[0]}-{cfg.baseline[1]}")
+        try:  # the core stages: if one fails, stop here rather than build a dashboard from older results
+            paths = pipeline.run_inventory(cfg, refresh_recent=True)
+            paths |= pipeline.run_metrics(cfg)
+            paths |= temperature.run(cfg)
+        except BaseException:
+            print("\n*** A core stage failed (see above). The dashboard was NOT rebuilt; outputs/site still shows the previous run.")
+            raise
         for name, fn in (("indices", lambda: indices.run(cfg, refresh=a.refresh)), ("longrecord", lambda: longrecord.run(cfg)),
                          ("hydro", lambda: hydro.run(cfg, refresh_recent=a.refresh)), ("enso", lambda: enso_stats.run(cfg))):
             try:

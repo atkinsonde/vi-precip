@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 from . import composites, domain, qc
-from .config import Config
+from .config import Config, write_stamp
 from .eccc import ECCCClient, filter_province, standardize_daily, standardize_stations
 from .geo import load_basemap
 from .plots import inventory as invplots
@@ -256,12 +256,13 @@ def run_inventory(
     paths["map"] = invplots.station_map(
         with_data, prop, basemap, bbox, f / "station_map_candidates.png",
         f"Candidate stations with daily data since {cfg.download_start.year} — tiers for window "
-        f"Sep 1–{cfg.end_date:%b %d}, target {cfg.target_year}",
+        f"{cfg.window_label}, target {cfg.target_year}", target_year=cfg.target_year,
     )
     paths["regions"] = invplots.region_check(with_data, basemap, bbox, f / "station_regions_check.png")
     paths["timeline"] = invplots.timeline(comp, plot_inv, cfg.target_year, f / "station_timeline.png")
 
     _print_summary(inv, cand, prop, comp, cfg, client)
+    write_stamp(cfg, "inventory")
     _write_vintage(cfg, client.base)
     return paths
 
@@ -365,9 +366,11 @@ def run_metrics(cfg: Config, n_boot: int = 1000) -> dict[str, Path]:
         paths["map_window"] = anomplots.percentile_map(
             wide, "total_window", basemap, tuple(cfg.domain["bbox"]),
             cfg.figures_dir / f"quicklook_{cfg.target_year}_window_total.png",
-            f"Sep 1–{cfg.end_date:%b %d} {cfg.target_year} precipitation vs 2000–2025 "
-            f"(label: % of baseline median)", label_col="total_window__pct_of_median")
+            f"{cfg.window_label} {cfg.target_year} precipitation vs {cfg.baseline[0]}–{cfg.baseline[1]} "
+            f"(label: % of reference-period median)", label_col="total_window__pct_of_median",
+            years=(cfg.target_year, cfg.baseline[0], cfg.baseline[1]))
     _print_metrics_summary(units, wide, brk_sum, diag_df, cfg)
+    write_stamp(cfg, "metrics")
     _write_vintage(cfg, cfg.eccc["base_url"])
     try:
         from .brief import run_brief
@@ -389,7 +392,7 @@ def _print_metrics_summary(units, wide, brk_sum, diag, cfg) -> None:
                   f"{'' if pd.isna(r['prov_missing_days_nbr_wet']) else int(r['prov_missing_days_nbr_wet'])}")
     if len(wide):
         fin = wide[wide["status"] == "final"]
-        print(f"\n=== {cfg.target_year} Oct 1–{cfg.end_date.day} and Sep 1–{cfg.end_date:%b %d}, final units ===")
+        print(f"\n=== {cfg.target_year} {cfg.focus_label} and {cfg.window_label}, final units ===")
         cols = ["name", "region", "total_oct__value", "total_oct__pct_of_median", "total_oct__rank_dry",
                 "total_window__value", "total_window__pct_of_median", "total_window__rank_dry", "total_window__n_years",
                 "driest30_mm__value", "driest30_mm__rank_dry"]

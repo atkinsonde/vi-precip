@@ -19,7 +19,7 @@ import pandas as pd
 
 from . import metrics, qc, temperature
 from .composites import haversine_km
-from .config import Config
+from .config import Config, write_stamp
 from .eccc import ECCCClient, standardize_daily
 
 log = logging.getLogger(__name__)
@@ -182,6 +182,7 @@ def run(cfg: Config, client: ECCCClient | None = None) -> dict[str, Path]:
         df.to_parquet(p, index=False)
         df.to_csv(cfg.tables_dir / f"{k}.csv", index=False)
         paths[k] = p
+    write_stamp(cfg, "longrecord")
     if len(res["units"]):
         print("\nLong-record units:\n" + res["units"][["unit_id", "name", "members", "first_date"]].to_string(index=False))
     print(f"AHCCD cross-check rows: {len(a)}" + (f" ({a['unit_id'].nunique()} units)" if len(a) else ""))

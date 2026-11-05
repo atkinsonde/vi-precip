@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{TITLE}}</title>
-<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="assets/style.css?v={{V}}">
 <script src="assets/plotly.min.js"></script>
-<script src="data/meta.js"></script>
-<script src="data/precip.js"></script>
-<script src="data/temp.js"></script>
-<script src="data/water.js"></script>
-<script src="data/enso.js"></script>
+<script src="data/meta.js?v={{V}}"></script>
+<script src="data/precip.js?v={{V}}"></script>
+<script src="data/temp.js?v={{V}}"></script>
+<script src="data/water.js?v={{V}}"></script>
+<script src="data/enso.js?v={{V}}"></script>
 </head>
 <body>
 <header class="top">
@@ -51,7 +51,7 @@
         <p class="note">Each dot is a weather station with a long enough record. Hover for details; click to open the station.</p>
       </div>
       <div class="card">
-        <h3>Rain since September 1</h3>
+        <h3>Rain since <span data-meta="window_start_label">Sep 1</span></h3>
         <div class="controls"><label>Station <select id="sum-st"></select></label></div>
         <div class="plot tall" id="sum-cum"></div>
         <p class="note" id="sum-cum-note"></p>
@@ -88,7 +88,7 @@
     <p class="help" id="s-help"></p>
     <div id="s-info" class="note"></div>
     <div class="grid2e">
-      <div class="card"><h3>Accumulated since Sep 1</h3><div class="plot tall" id="s-cum"></div></div>
+      <div class="card"><h3>Accumulated since <span data-meta="window_start_label">Sep 1</span></h3><div class="plot tall" id="s-cum"></div></div>
       <div class="card"><h3 id="s-series-title">Year by year</h3><div class="plot tall" id="s-series"></div></div>
     </div>
     <div class="grid2e" style="margin-top:16px">
@@ -130,7 +130,7 @@
       <div class="card"><h3>How many stations ranked 1st, 2nd, … driest</h3><div class="plot tall" id="c-rank"></div></div>
     </div>
     <div class="grid2e" style="margin-top:16px">
-      <div class="card"><h3>Frequency or intensity? (log anomalies, Sep 1–end)</h3><div class="plot tall" id="c-ni"></div>
+      <div class="card"><h3>Frequency or intensity? (log anomalies, <span data-meta="window_label">window</span>)</h3><div class="plot tall" id="c-ni"></div>
         <p class="note">ln(P/P̄) = ln(N/N̄) + ln(I/Ī): total = wet-day count term + wet-day intensity term. Left of zero: fewer wet
           days than usual; below zero: less rain per wet day. Dotted lines join points with the same total anomaly (0, −0.5, −1, −1.5).</p></div>
       <div class="card"><h3>Regional summary</h3><div class="tablewrap" id="c-table"></div></div>
@@ -188,7 +188,7 @@
     </ul>
     <h2>Precipitation</h2>
     <ul>
-      <li>Target period: September 1 to the end date; the same calendar dates are used in every year. Reference period = 2000–2025; "typical" means the
+      <li>Window: <span data-meta="window_label">window</span>; focus period: <span data-meta="oct_label">focus</span>; the same calendar dates are used in every year. Reference period = <span data-meta="baseline_label">2000–2025</span>; "typical" means the
         reference-period median for the same calendar dates (not ECCC's official 1991–2020 climate normals). The target year is
         never part of its own reference.</li>
       <li>A period total counts if no more than 2 days are missing. Multi-day accumulations (flag A, and the "C" days that precede them)
@@ -197,9 +197,9 @@
         site are joined into composites only after an overlap check.</li>
       <li>Wet day ≥ 1.0 mm (primary) or ≥ 0.2 mm (sensitivity). Accumulation blocks above the threshold are split with an unbiased
         wet-day estimator.</li>
-      <li>Ranks are among the reference years plus the target year ("3rd driest of 27" = only two drier years since 2000).
+      <li>Ranks are among the reference years plus the target year ("3rd driest of 27" = only two drier years since <span data-meta="baseline_start">2000</span>).
         Return periods: empirical, and from a gamma fit with a mixed zero (bootstrap interval).</li>
-      <li>Driest N-day period: the lowest running N-day total that starts on or after Sep 1 and ends by the end date.</li>
+      <li>Driest N-day period: the lowest running N-day total that starts on or after the window start and ends by the end date.</li>
     </ul>
     <h2>Temperature</h2>
     <ul><li>Period means of daily max, min and range. A period counts with ≤ 5 missing days per 30 and ≤ 3 in a row. Only composites
@@ -213,7 +213,7 @@
     <h2>ENSO correspondence</h2>
     <ul>
       <li>Every station series is converted to rank-based standard scores (z-scores from ranks); regional series are the mean score, re-scored.</li>
-      <li>Primary test, fixed in advance: Vancouver Island Sep 1–end precipitation against Jul–Sep Niño 3.4, one-sided (El Niño → drier),
+      <li>Primary test, fixed in advance: Vancouver Island window precipitation against Jul–Sep Niño 3.4, one-sided (El Niño → drier),
         linear trends removed, Spearman correlation, permutation p-value. Repeated on the long record (1950 onward) as a check.</li>
       <li>All other combinations (seasons × indices × measures × records) are exploratory and controlled with Benjamini–Hochberg FDR.
         Station maps use the Wilks (2016) field-significance rule.</li>
@@ -237,6 +237,6 @@
   Data: Environment and Climate Change Canada; Water Survey of Canada; NOAA PSL/CPC. Provisional data are subject to revision.
   Analysis code: vi-precip. <span id="foot-built"></span>
 </footer>
-<script src="assets/app.js"></script>
+<script src="assets/app.js?v={{V}}"></script>
 </body>
 </html>

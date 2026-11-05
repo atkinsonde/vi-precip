@@ -13,7 +13,7 @@
      -- maps           shared map drawing: basemap, extent, projection
      -- helpers        selects, sortable tables, station loader, rank wording
      -- header         title-block date line
-     -- SUMMARY        headline paragraph, summary boxes, map, "rain since Sep 1"
+     -- SUMMARY        headline paragraph, summary boxes, map, "rain since window start"
      -- help blurbs    short notes next to measures (text comes from docs/GUIDE.md)
      -- regions        region map and the "stations included" pop-up
      -- MAPS / STATIONS / WATER / COHERENCE / ENSO / METHODS   one block per tab
@@ -24,6 +24,8 @@
   const V = window.VIP || {};
   const M = V.meta || {};
   const $ = (id) => document.getElementById(id);
+  // date of day i (0 = window start) in the target year; the window start comes from config via meta.js
+  const dayDate = (i) => { const d = new Date((window.VIP.meta || {}).window_start + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + i); return d.toISOString().slice(0, 10); };
   const fin = (x) => x !== null && x !== undefined && Number.isFinite(x);
   const fmt = (x, d = 0) => (fin(x) ? x.toFixed(d) : "–");
   const sgn = (x, d = 1) => (fin(x) ? (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toFixed(d) : "–");
@@ -142,7 +144,7 @@
       const key = "st_" + uid;
       if (V[key]) return res(V[key]);
       const s = document.createElement("script");
-      s.src = "data/stations/" + encodeURIComponent(uid) + ".js";
+      s.src = "data/stations/" + encodeURIComponent(uid) + ".js?v=" + (M.build_id || "");
       s.onload = () => res(window.VIP[key]);
       s.onerror = () => res(null);
       document.head.appendChild(s);
@@ -158,7 +160,11 @@
   const B = M.baseline || [2000, 2025];
   $("vintage").textContent = `${M.window_label || ""}, ${M.target_year || ""} · reference period ${B[0]}–${B[1]} · data through ${M.end_date || "?"}` +
     (M.vintage && M.vintage.built ? ` · downloaded ${M.vintage.built.slice(0, 16).replace("T", " ")}` : "");
+  // fill date/year placeholders in index.html (<span data-meta="key">) from meta.js
+  const metaText = { ...M, baseline_label: `${B[0]}–${B[1]}`, baseline_start: String(B[0]) };
+  document.querySelectorAll("[data-meta]").forEach((el) => { const v = metaText[el.dataset.meta]; if (v != null) el.textContent = v; });
   $("foot-built").textContent = "Page built " + (M.built || "").replace("T", " ") + ".";
+  if (M.stale && Object.keys(M.stale).length) $("synthetic").insertAdjacentHTML("beforeend", '<div class="banner"><b>Mixed dates.</b> Some results were computed for different dates than the rest (' + esc(Object.keys(M.stale).join(", ")) + '). Rerun those stages and rebuild.</div>');
   if (M.synthetic) $("synthetic").innerHTML = '<div class="banner"><b>Synthetic test data.</b> This build was made from simulated services for testing the page; none of the numbers are real.</div>';
 
   // ------------------------------------------------------------ -- SUMMARY
@@ -204,7 +210,7 @@
     if (hp) {
       $("sum-lead").innerHTML = `Over ${M.focus_label_long || M.oct_label}, ${M.target_year}, the ${hp.n} weather stations across ${esc(M.domain_desc)} received about <b>${fmt(hp.oct_pct_median)}% of their typical precipitation</b>` +
         (fin(hp.oct_pct_median_vi) ? ` (Vancouver Island stations: ${fmt(hp.oct_pct_median_vi)}%)` : "") +
-        `. ` + (fin(hp.sep_pct_median) ? (hp.sep_pct_median >= 85 ? `September was close to typical (${fmt(hp.sep_pct_median)}%), so the dryness is mainly an October story. ` : `September was also drier than typical (${fmt(hp.sep_pct_median)}%). `) : "") +
+        `. ` + (fin(hp.sep_pct_median) ? (hp.sep_pct_median >= 85 ? `September was close to typical (${fmt(hp.sep_pct_median)}%), so the dryness is mainly a ${M.oct_label} story. ` : `September was also drier than typical (${fmt(hp.sep_pct_median)}%). `) : "") +
         `<span class="note">“Typical” = each station's median for the same dates over the reference period ${B[0]}–${B[1]}. ` +
         `<button type="button" class="linkbtn" data-set="precip">Stations and regions ›</button></span>`;
       $("sum-lead").querySelector("button").onclick = () => openStations("precip");
@@ -243,7 +249,7 @@
     const verdict = (r) => !r || !fin(r.rho) ? "could not be tested" :
       (r.p_one_sided <= 0.05 ? `shows a clear tendency for drier autumns in El Niño years (ρ = ${sgn(r.rho, 2)}, p = ${fmt(r.p_one_sided, 3)})` :
         r.p_one_sided <= 0.15 ? `shows a weak, uncertain tendency for drier autumns in El Niño years (ρ = ${sgn(r.rho, 2)}, p = ${fmt(r.p_one_sided, 2)})` :
-          `shows no reliable link between El Niño and Sep–Oct precipitation (ρ = ${sgn(r.rho, 2)}, p = ${fmt(r.p_one_sided, 2)})`);
+          `shows no reliable link between El Niño and ${M.window_label} precipitation (ρ = ${sgn(r.rho, 2)}, p = ${fmt(r.p_one_sided, 2)})`);
     t += `Over ${s ? s.year_first + "–" + s.year_last : "the reference years"}, the island record ${verdict(s)}`;
     if (l && fin(l.rho)) t += `; the longer record (${l.year_first}–${l.year_last}) ${verdict(l)}`;
     t += ".</p>";
@@ -338,7 +344,7 @@
     const c = C();
     if (!s || !s.cumulative || !s.cumulative.p50) { $(div).innerHTML = '<div class="empty">No daily series for this station.</div>'; return; }
     const q = s.cumulative, n = q.ndays;
-    const x = Array.from({ length: n }, (_, i) => new Date(Date.UTC(M.target_year, 8, 1 + i)).toISOString().slice(0, 10));
+    const x = Array.from({ length: n }, (_, i) => dayDate(i));
     const tr = [
       { x, y: q.max, mode: "lines", line: { width: 0 }, hoverinfo: "skip", showlegend: false },
       { x, y: q.min, mode: "lines", fill: "tonexty", fillcolor: c.band2, line: { width: 0 }, hoverinfo: "skip", name: "driest to wettest year" },
@@ -347,7 +353,7 @@
       { x, y: q.p50, mode: "lines", line: { width: 1.5, color: c.ink2, dash: "dash" }, name: "median", hovertemplate: "median %{y:.0f} mm<extra></extra>" },
     ];
     if (q.target) tr.push({ x: x.slice(0, q.target.length), y: q.target, mode: "lines", line: { width: 2.6, color: c.target }, name: String(M.target_year), hovertemplate: M.target_year + ": %{y:.0f} mm<extra></extra>" });
-    const lay = baseLayout({ hovermode: "x unified", yaxis: Object.assign(baseLayout().yaxis, { title: { text: "mm since Sep 1" }, rangemode: "tozero" }),
+    const lay = baseLayout({ hovermode: "x unified", yaxis: Object.assign(baseLayout().yaxis, { title: { text: "mm since " + (M.window_start_label || "Sep 1") }, rangemode: "tozero" }),
       xaxis: Object.assign(baseLayout().xaxis, { tickformat: "%b %-d", tickvals: [0, 14, 30, 44, 60].filter((k) => k < n).map((k) => x[k]) }), showlegend: true, legend: { orientation: "h", y: 1.08, x: 0, font: { size: 11 } } });
     const last = q.target ? q.target[q.target.length - 1] : null, med = q.p50[n - 1];
     lay.annotations = [];
@@ -500,7 +506,7 @@
     }
     const q = s.cumulative;
     if (q && q.daily) {
-      const x = q.daily.map((_, i) => new Date(Date.UTC(M.target_year, 8, 1 + i)).toISOString().slice(0, 10));
+      const x = q.daily.map((_, i) => dayDate(i));
       const acc = q.daily_status.map((st) => st === "accumulated" || st === "uncertain");
       plot("s-daily", [{ type: "bar", x, y: q.daily, marker: { color: acc.map((a) => (a ? c.muted : c.accent)) }, hovertemplate: "%{x|%b %-d}: %{y:.1f} mm<extra></extra>" }],
         baseLayout({ xaxis: Object.assign(baseLayout().xaxis, { tickformat: "%b %-d", tickvals: [0, 14, 30, 44, 60].filter((k) => k < x.length).map((k) => x[k]) }), yaxis: Object.assign(baseLayout().yaxis, { title: { text: "mm" } }) }));
@@ -747,7 +753,7 @@
     }
     // analogs + ahccd
     table($("e-analog"), [{ t: "Year", k: "year" }, { t: E.index_labels[E.summary.primary.spec.primary_index], k: "index_value", n: 1, f: (r) => sgn(r.index_value, 2) },
-      { t: "Island Sep–Oct score (short)", k: "short_total_window_z", n: 1, f: (r) => sgn(r.short_total_window_z, 2) },
+      { t: "Island " + M.window_label + " score (short)", k: "short_total_window_z", n: 1, f: (r) => sgn(r.short_total_window_z, 2) },
       { t: "(long)", k: "long_total_window_z", n: 1, f: (r) => sgn(r.long_total_window_z, 2) }], E.analogs);
     table($("e-ahccd"), [{ t: "Station", k: "unit_id" }, { t: "AHCCD", k: "ahccd_name" }, { t: "km", k: "km", n: 1 }, { t: "ρ AHCCD Oct", k: "rho_ahccd_oct", n: 1, f: (r) => sgn(r.rho_ahccd_oct, 2) },
       { t: "ρ raw " + M.oct_label, k: "rho_raw_oct1_end", n: 1, f: (r) => sgn(r.rho_raw_oct1_end, 2) }, { t: "r raw vs AHCCD", k: "corr_raw_vs_ahccd", n: 1, f: (r) => fmt(r.corr_raw_vs_ahccd, 2) },
