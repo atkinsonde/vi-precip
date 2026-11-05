@@ -41,3 +41,8 @@ def test_composite_station_shows_member_temperatures(cfg, tmp_path):
     assert "temp" not in comp and [m["id"] for m in comp["temp_members"]] == ["1021830", "1021831"]
     plain = _load(out / "data" / "stations" / "1018610.js")
     assert any(v is not None for v in plain["temp"]["oct"]["tmax"])
+
+
+def test_unique_names():
+    assert site.unique_names(["Cowichan Lake", "Tofino", "Cowichan Lake"], ["1012040", "1038205", "1012055"]) == \
+        ["Cowichan Lake (1012040)", "Tofino", "Cowichan Lake (1012055)"]

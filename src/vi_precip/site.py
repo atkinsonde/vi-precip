@@ -137,6 +137,22 @@ def _water_cat(rank, n) -> int | None:
     return 2 if p <= 0.25 else 3 if p < 0.75 else 4
 
 
+def unique_names(names, ids, what: str = "stations") -> list[str]:
+    """Display names that are unique within one list. Different stations can share a name
+    (e.g. two COWICHAN LAKE gauges or a station and its replacement); a shared name gets the
+    station ID appended, so drop-downs, bar charts (which merge equal labels) and tables can
+    tell them apart. Logged so the clash is visible."""
+    names, ids = [str(n) for n in names], [str(i) for i in ids]
+    count: dict[str, int] = {}
+    for n in names:
+        count[n] = count.get(n, 0) + 1
+    out = [f"{n} ({i})" if count[n] > 1 else n for n, i in zip(names, ids)]
+    dup = sorted({n for n in names if count[n] > 1})
+    if dup:
+        log.info("%s with the same name, ID appended: %s", what, "; ".join(dup))
+    return out
+
+
 def _read(p: Path, **kw) -> pd.DataFrame | None:
     if not p.exists():
         return None
@@ -170,6 +186,7 @@ class SiteBuilder:
         units["region"] = units["region"].astype(str)
         units = units.sort_values(["region", "name"])
         units["name"] = units["name"].str.replace(" (composite)", "", regex=False).str.title()
+        units["name"] = unique_names(units["name"], units["unit_id"], "precipitation stations")
         ids = units["unit_id"].tolist()
         pos = {u: i for i, u in enumerate(ids)}
         vals = {}
@@ -197,6 +214,7 @@ class SiteBuilder:
             return None
         u = an.drop_duplicates("unit_id")[["unit_id", "name", "region", "lon", "lat", "elev_m", "kind"]].copy()
         u["name"] = u["name"].str.replace(" (composite)", "", regex=False).str.title()
+        u["name"] = unique_names(u["name"], u["unit_id"], "temperature stations")
         u = u.sort_values(["region", "name"])
         ids = u["unit_id"].tolist()
         vals = {}
@@ -221,7 +239,7 @@ class SiteBuilder:
         r["regulated"] = ~r["regulation"].astype(str).str.startswith("natural")
         from .plots.water_map import short_name
 
-        r["short"] = r["name"].map(short_name)
+        r["short"] = unique_names(r["name"].map(short_name), r["station"], "gauges")
         r = r.sort_values("lat", ascending=False)
         cols = ["station", "name", "short", "lon", "lat", "param", "regulated", "regulation", "regulation_note", "rhbn",
                 "area_km2", "first_year", "cat", "oct_provisional_days"]
@@ -256,6 +274,13 @@ class SiteBuilder:
         regr = _read(d / "regressions.parquet")
         comp = _read(d / "composites.parquet")
         smap = _read(d / "station_maps.parquet")
+        if smap is not None and len(smap):
+            smap = smap.copy()
+            smap["name"] = smap["name"].fillna(smap["unit_id"]).astype(str).str.title()
+            for rec, g in smap.groupby("record"):  # unique within each record's map
+                st = g.drop_duplicates("unit_id")
+                m = dict(zip(st["unit_id"], unique_names(st["name"], st["unit_id"], f"ENSO {rec} stations")))
+                smap.loc[g.index, "name"] = g["unit_id"].map(m)
         an = _read(d / "analogs.parquet")
         ah = _read(d / "ahccd_check.parquet")
         metrics = sorted(set(reg["metric"])) if reg is not None else []
