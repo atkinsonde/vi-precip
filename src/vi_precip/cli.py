@@ -27,9 +27,10 @@ def _setup_logging(cfg, verbose: bool) -> None:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="run.py", description=__doc__)
     p.add_argument("--config", help="path to config.yaml (default: config/config.yaml)")
-    p.add_argument("--start-date", help="override the window start, analysis.window_start (YYYY-MM-DD, same year as the end date)")
-    p.add_argument("--end-date", help="override analysis.end_date (YYYY-MM-DD)")
-    p.add_argument("--focus-start", help="start of the headline (focus) period, MM-DD (default analysis.focus_start, 10-01)")
+    p.add_argument("--start-date", help="start of the period, YYYY-MM-DD (default analysis.start_date); may be in the year before the end date")
+    p.add_argument("--end-date", help="end of the period, YYYY-MM-DD (default analysis.end_date)")
+    p.add_argument("--focus-start", help="start of the highlighted sub-period, YYYY-MM-DD or MM-DD; 'none' for no sub-period")
+    p.add_argument("--focus-end", help="end of the highlighted sub-period (default: the end date)")
     p.add_argument("--domain", help="spatial domain: south_coast (default), south_vi, coastal_bc, or a .geojson path")
     p.add_argument("-v", "--verbose", action="store_true")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -67,17 +68,7 @@ def main(argv: list[str] | None = None) -> int:
 
     a = p.parse_args(argv)
     cfg = load_config(a.config)
-    if a.end_date:
-        target = dt.date.fromisoformat(a.end_date).year
-        cfg = cfg.with_overrides(end_date=a.end_date, target_year=target)
-    if a.start_date:
-        cfg = apply_start_date(cfg, a.start_date)
-    if a.focus_start:
-        cfg = cfg.with_overrides(focus_start=a.focus_start)
-    elif cfg.focus_start_md < cfg.window_start_md:
-        # the configured focus start falls before the new window start: start the focus period there too
-        cfg = cfg.with_overrides(focus_start="%02d-%02d" % cfg.window_start_md)
-        print(f"Note: focus period moved to start with the window ({cfg.focus_label}); use --focus-start to choose another.")
+    cfg = apply_dates(cfg, a.start_date, a.end_date, a.focus_start, a.focus_end)
     cfg = cfg.with_domain(a.domain)
     _setup_logging(cfg, a.verbose)
 
@@ -158,16 +149,53 @@ def main(argv: list[str] | None = None) -> int:
     return 2
 
 
-def apply_start_date(cfg, start: str):
-    """--start-date YYYY-MM-DD sets analysis.window_start (stored as MM-DD). The analysis works within one
-    calendar year (the end date's), so the start must be in that year and before the end date."""
-    d = dt.date.fromisoformat(start)
-    if d.year != cfg.end_date.year:
-        raise SystemExit(f"--start-date {start} must be in the same year as the end date ({cfg.end_date}); "
-                         "periods that cross January 1 are not supported yet.")
-    if d >= cfg.end_date:
-        raise SystemExit(f"--start-date {start} must be before the end date ({cfg.end_date}).")
-    return cfg.with_overrides(window_start=f"{d:%m-%d}")
+def apply_dates(cfg, start: str | None = None, end: str | None = None, focus_start: str | None = None,
+                focus_end: str | None = None):
+    """Apply the date switches on top of config.yaml and check the result.
+
+    - Only --end-date: the period keeps the configured start month-day, placed in the season that ends
+      on the new end date (so "Sep 1" stays Sep 1 before the end date).
+    - Focus sub-period: --focus-start/--focus-end if given ('none' = no sub-period). Otherwise the
+      configured one, moved by month-day into the new season; if it then falls outside the period, there
+      is no sub-period (a note says so)."""
+    from .config import _md, _on, _validate
+
+    a = cfg.raw["analysis"]
+    old_start, old_fs, old_fe = cfg.start_date, a.get("focus_start"), a.get("focus_end")
+    if end:
+        e = dt.date.fromisoformat(end)
+        cfg = cfg.with_overrides(end_date=end)
+        if not start:
+            s0 = _on(e.year, (old_start.month, old_start.day))
+            if s0 >= e:
+                s0 = _on(e.year - 1, (old_start.month, old_start.day))
+            cfg = cfg.with_overrides(start_date=s0.isoformat())
+    if start:
+        cfg = cfg.with_overrides(start_date=dt.date.fromisoformat(start).isoformat())
+    raw = cfg.raw["analysis"]
+    if focus_start or focus_end:
+        if str(focus_start).lower() == "none":
+            raw["focus_start"] = raw["focus_end"] = None
+        else:
+            raw["focus_start"], raw["focus_end"] = focus_start, focus_end
+    elif start or end:
+        # keep the configured sub-period by month-day inside the new season, if it fits
+        raw["focus_start"] = "%02d-%02d" % _md(str(old_fs)[-5:]) if old_fs else None
+        raw["focus_end"] = "%02d-%02d" % _md(str(old_fe)[-5:]) if old_fe else None
+        if raw["focus_start"] or raw["focus_end"]:
+            try:
+                ok = cfg.start_date <= cfg.focus_start <= cfg.focus_end <= cfg.end_date
+            except ValueError:
+                ok = False
+            if not ok:
+                raw["focus_start"] = raw["focus_end"] = None
+                print("Note: the configured focus sub-period falls outside the new period; showing the period only "
+                      "(use --focus-start / --focus-end to choose one).")
+    try:
+        _validate(cfg)
+    except ValueError as ex:
+        raise SystemExit(f"Dates: {ex}")
+    return cfg
 
 
 def _show(paths: dict) -> None:

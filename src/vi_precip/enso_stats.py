@@ -35,6 +35,7 @@ Tests
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import logging
 from pathlib import Path
@@ -50,28 +51,53 @@ from .domain import VI_REGIONS
 log = logging.getLogger(__name__)
 
 PRECIP_METRICS = {  # metric -> (validity column, label, unit-free direction: + = wetter)
-    "total_window": ("valid_total_window", "Sep 1–end total"),
-    "total_oct": ("valid_total_oct", "Oct 1–end total"),
-    "total_sep": ("valid_total_sep", "September total"),
+    "total_window": ("valid_total_window", "Period total"),
+    "total_focus": ("valid_total_focus", "Focus sub-period total"),
     "n_wet_scaled": ("valid_daily", "Wet days (≥ threshold)"),
     "sdii": ("valid_daily", "Wet-day intensity"),
     "spell_max_win": ("valid_daily", "Longest dry spell"),
     "driest30_mm": ("valid_driest30", "Driest 30-day total"),
 }
-TEMP_METRICS = {f"{v}_{p}": (v, p) for v in ("tmax", "tmin", "dtr") for p in ("oct", "window")}
-RIVER_METRICS = {"flow_oct": "oct", "flow_sepoct": "sepoct"}
+TEMP_METRICS = {f"{v}_{p}": (v, p) for v in ("tmax", "tmin", "dtr") for p in ("focus", "window")}
+RIVER_METRICS = {"flow_focus": "focus", "flow_window": "window"}
 GRID_INDICES = idx_mod.ENSO_INDICES + ["pdo", "pna"]
+
+
+def _season(cfg: Config, name: str) -> str:
+    if name and name != "auto":
+        return name
+    return list(idx_mod.seasons_for(cfg))[1]  # 3 months ending in the start month
+
+
+def full_months(cfg: Config) -> list[tuple[int, int]]:
+    """Calendar months lying wholly inside the period, as (year offset from the season year, month)."""
+    out, d = [], cfg.start_date.replace(day=1)
+    while d <= cfg.end_date:
+        nxt = dt.date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+        if d >= cfg.start_date and nxt - dt.timedelta(days=1) <= cfg.end_date:
+            out.append((d.year - cfg.end_date.year, d.month))
+        d = nxt
+    return out
+
+
+def preregistered(cfg: Config, S: dict) -> bool:
+    """The primary test was fixed in advance for a Sep 1 start, Jul-Sep Nino 3.4 and the island
+    window total; any other choice makes it exploratory."""
+    return (cfg.start_date.month, cfg.start_date.day) == (9, 1) and S["primary_season"] == "JAS" and \
+        S["primary_index"] == "nino34" and S["primary_metric"] == "total_window" and S["primary_region"] == "island"
 
 
 def settings(cfg: Config) -> dict:
     e = cfg.raw.get("enso", {})
     return {
         "primary_index": e.get("primary_index", "nino34"),
-        "primary_season": e.get("primary_season", "JAS"),
+        # "auto" = the 3 months ending in the period's start month (JAS for a Sep 1 start, the
+        # pre-registered season); see indices.seasons_for
+        "primary_season": _season(cfg, e.get("primary_season", "auto")),
         "primary_metric": e.get("primary_metric", "total_window"),
         "primary_region": e.get("primary_region", "island"),
         "class_index": e.get("class_index", "oni"),
-        "class_season": e.get("class_season", "JAS"),
+        "class_season": _season(cfg, e.get("class_season", "auto")),
         "class_threshold": float(e.get("class_threshold", 0.5)),
         "n_perm": int(e.get("n_perm", 9999)),
         "alpha": float(e.get("alpha", 0.05)),
@@ -284,6 +310,10 @@ class Analysis:
         self.rs = Resampler(self.S["n_perm"], int(cfg.raw.get("enso", {}).get("n_boot", 1000)), self.S["seed"])
         seas = idx_mod.load_seasonal(cfg)
         self.idx = seas.pivot_table(index="year", columns=["index", "season"], values="value")
+        # seasons in the order indices.seasons_for gives them (matched to the analysis period)
+        want = list(idx_mod.seasons_for(cfg))
+        have = set(seas["season"])
+        self.seasons = [x for x in want if x in have] + sorted(have - set(want))
         self.series: dict[str, pd.DataFrame] = {}  # record -> regional frame (region, metric, year, z, zmean, n_units)
         self.scores: dict[str, pd.DataFrame] = {}  # record -> station scores
         self.meta: dict[str, pd.DataFrame] = {}  # record -> station metadata (unit_id, name, lon, lat, region)
@@ -377,6 +407,7 @@ class Analysis:
                            "p_not_detrended": r_raw["p_neg"]}
         out["spec"] = {k: S[k] for k in ("primary_index", "primary_season", "primary_metric", "primary_region")}
         out["spec"]["direction"] = "rho < 0 (El Niño → drier)"
+        out["spec"]["preregistered"] = preregistered(self.cfg, S)
         return out
 
     def grid(self) -> pd.DataFrame:
@@ -385,7 +416,7 @@ class Analysis:
             for (region, metric), g in reg.groupby(["region", "metric"]):
                 y = g.set_index("year")["z"]
                 for name in GRID_INDICES:
-                    for season in idx_mod.SEASONS:
+                    for season in self.seasons:
                         if (name, season) not in self.idx.columns:
                             continue
                         r = self._corr(y, name, season)
@@ -520,27 +551,34 @@ class Analysis:
         if ah.empty:
             return pd.DataFrame()
         lm = pd.read_parquet(lp)
+        months = full_months(self.cfg)  # complete calendar months inside the period, as (year offset, month)
+        if not months:
+            return pd.DataFrame()
         rows = []
-        x = self.index_series(self.S["primary_index"], self.S["primary_season"])
-        for uid, g in ah[ah["month"] == 10].groupby("unit_id"):
-            adj = g.set_index("year")["precip"].dropna()
-            raw = lm[(lm["unit_id"] == uid) & lm["valid_total_oct"].astype(bool)].drop_duplicates("year").set_index("year")["total_oct"]
+        P, I = self.S["primary_index"], self.S["primary_season"]
+        for uid, g in ah.groupby("unit_id"):
+            mm = g.set_index(["year", "month"])["precip"]
+            yrs = sorted(set(g["year"]) | {int(y) + 1 for y in g["year"]})
+            vals = {y: [mm.get((y + o, m), np.nan) for o, m in months] for y in yrs}
+            adj = pd.Series({y: float(np.sum(v)) for y, v in vals.items() if np.all(np.isfinite(v))}).dropna()
+            raw = lm[(lm["unit_id"] == uid) & lm["valid_total_window"].astype(bool)].drop_duplicates("year").set_index("year")["total_window"]
             common = sorted(set(adj.index) & set(raw.index))
-            r_adj = self._corr(normal_scores(adj), self.S["primary_index"], self.S["primary_season"])
-            # raw Oct 1-end vs AHCCD full October: same years only
-            r_raw = self._corr(normal_scores(raw.reindex(common)), self.S["primary_index"], self.S["primary_season"]) \
-                if len(common) >= 8 else {"rho": np.nan, "n": len(common)}
+            if len(adj) < 8:
+                continue
+            r_adj = self._corr(normal_scores(adj), P, I)
+            # raw period total vs AHCCD complete months: same years only
+            r_raw = self._corr(normal_scores(raw.reindex(common)), P, I) if len(common) >= 8 else {"rho": np.nan, "n": len(common)}
             rows.append({"unit_id": uid, "ahccd_id": g["ahccd_id"].iloc[0], "ahccd_name": g["ahccd_name"].iloc[0],
-                         "km": g["ahccd_km"].iloc[0], "n_ahccd": r_adj["n"], "rho_ahccd_oct": r_adj["rho"],
-                         "p_ahccd": r_adj.get("p_two"), "n_common": len(common), "rho_raw_oct1_end": r_raw["rho"],
+                         "km": g["ahccd_km"].iloc[0], "months": "".join("JFMAMJJASOND"[m - 1] for _, m in months),
+                         "n_ahccd": r_adj["n"], "rho_ahccd": r_adj["rho"],
+                         "p_ahccd": r_adj.get("p_two"), "n_common": len(common), "rho_raw_period": r_raw["rho"],
                          "corr_raw_vs_ahccd": float(np.corrcoef(adj.reindex(common), raw.reindex(common))[0, 1])
                          if len(common) >= 5 else np.nan,
                          "ahccd_last_year": int(adj.index.max()) if len(adj) else None})
-        _ = x
         return pd.DataFrame(rows)
 
     def analogs(self, k: int = 8) -> pd.DataFrame:
-        """Years with the JAS primary-index value closest to (and on the same side as) the target year."""
+        """Years with the primary-season index value closest to (and on the same side as) the target year."""
         x = self.index_series(self.S["primary_index"], self.S["primary_season"])
         if self.ty not in x.index:
             return pd.DataFrame()
@@ -551,7 +589,7 @@ class Analysis:
         for y in sorted(near):
             r = {"year": int(y), "index_value": float(x[y])}
             for record in ("short", "long"):
-                for metric in ("total_window", "total_oct"):
+                for metric in ("total_window", "total_focus"):
                     s = self.regional_y(record, self.S["primary_region"], metric)
                     r[f"{record}_{metric}_z"] = float(s.get(y, np.nan))
             rows.append(r)

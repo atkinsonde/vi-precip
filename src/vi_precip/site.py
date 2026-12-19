@@ -36,25 +36,25 @@ from .domain import VI_REGIONS
 log = logging.getLogger(__name__)
 
 PRECIP_MAP_METRICS = [  # metric, label, unit, family
-    ("total_oct", "{f} total", "mm"), ("total_window", "{w} total", "mm"),
-    ("total_sep", "September total", "mm"), ("driest30_mm", "Driest 30 days", "mm"),
+    ("total_focus", "{f} total", "mm"), ("total_window", "{w} total", "mm"),
+    ("driest30_mm", "Driest 30 days", "mm"),
     ("driest45_mm", "Driest 45 days", "mm"), ("n_wet_scaled", "Wet days", "days"),
     ("sdii", "Wet-day intensity", "mm/day"), ("spell_max_win", "Longest dry spell", "days"),
     ("frac_dry", "Fraction of days dry", ""), ("n_spells_ge7", "Dry spells ≥ 7 days", ""),
-    ("onset_days", "Days to a typical September's rain", "days"), ("max_daily", "Wettest day", "mm"),
+    ("half_days", "Days to half the typical total", "days"), ("max_daily", "Wettest day", "mm"),
     ("n_heavy_p95", "Heavy-precipitation days", "days"), ("a_N", "Log anomaly: frequency", ""),
     ("a_I", "Log anomaly: intensity", ""),
 ]
-STATION_SERIES = ["total_window", "total_oct", "total_sep", "driest30_mm", "n_wet_scaled", "sdii", "spell_max_win"]
+STATION_SERIES = ["total_window", "total_focus", "driest30_mm", "n_wet_scaled", "sdii", "spell_max_win"]
 TEMP_VARS = {"tmax": "Daily maximum", "tmin": "Daily minimum", "dtr": "Diurnal range"}
 WATER_CATS = ["Lowest since {b}", "2nd or 3rd lowest", "Among the lowest quarter", "Near typical (middle half)",
               "Higher than usual"]
 ENSO_METRIC_LABELS = {
-    "total_window": "{w} precipitation", "total_oct": "{f} precipitation", "total_sep": "September precipitation",
+    "total_window": "{w} precipitation", "total_focus": "{f} precipitation",
     "n_wet_scaled": "Wet days", "sdii": "Wet-day intensity", "spell_max_win": "Longest dry spell",
-    "driest30_mm": "Driest 30-day total", "tmax_oct": "{f} Tmax", "tmin_oct": "{f} Tmin", "dtr_oct": "{f} diurnal range",
+    "driest30_mm": "Driest 30-day total", "tmax_focus": "{f} Tmax", "tmin_focus": "{f} Tmin", "dtr_focus": "{f} diurnal range",
     "tmax_window": "{w} Tmax", "tmin_window": "{w} Tmin", "dtr_window": "{w} diurnal range",
-    "flow_oct": "{f} river flow", "flow_sepoct": "{w} river flow",
+    "flow_focus": "{f} river flow", "flow_window": "{w} river flow",
 }
 
 
@@ -294,15 +294,15 @@ class SiteBuilder:
             return None
         r = r.copy()
         b0 = int(r["baseline_start"].iloc[0]) if "baseline_start" in r else 1985
-        r["cat"] = [_water_cat(a, b) for a, b in zip(r["oct_rank_base"], r["oct_n_base"])]
+        r["cat"] = [_water_cat(a, b) for a, b in zip(r["focus_rank_base"], r["focus_n_base"])]
         r["regulated"] = ~r["regulation"].astype(str).str.startswith("natural")
         from .plots.water_map import short_name
 
         r["short"] = unique_names(r["name"].map(short_name), r["station"], "gauges")
         r = r.sort_values("lat", ascending=False)
         cols = ["station", "name", "short", "lon", "lat", "param", "regulated", "regulation", "regulation_note", "rhbn",
-                "area_km2", "first_year", "cat", "oct_provisional_days"]
-        for per in ("oct", "sepoct", "last7"):
+                "area_km2", "first_year", "cat", "focus_provisional_days"]
+        for per in ("focus", "window", "last7"):
             cols += [f"{per}_value", f"{per}_rank_base", f"{per}_n_base", f"{per}_median_base", f"{per}_pct_median_base",
                      f"{per}_diff_median_base", f"{per}_rank_rec", f"{per}_n_rec", f"{per}_last_lower_year"]
         out = {"baseline_start": b0, "cats": [c.format(b=b0) for c in WATER_CATS], "rows": _cols(r, cols)}
@@ -347,7 +347,7 @@ class SiteBuilder:
             "summary": summ, "index_series": series, "regional": regional,
             "index_labels": {k: idx_mod.LABELS.get(k, k) for k in idx_mod.ENSO_INDICES + ["pdo", "pna"]},
             "metric_labels": {m: self.lab(ENSO_METRIC_LABELS.get(m, m)) for m in metrics},
-            "seasons": list(idx_mod.SEASONS),
+            "seasons": [x for x in idx_mod.seasons_for(self.cfg) if seas is None or x in set(seas["season"])],
             "grid": _cols(grid, ["record", "region", "metric", "index", "season", "n", "rho", "rho_lo", "rho_hi",
                                  "p_two", "p_neg", "q_bh", "family", "year_first", "year_last"]) if grid is not None else None,
             "regressions": regr.to_dict("records") if regr is not None else [],
@@ -356,8 +356,8 @@ class SiteBuilder:
                                          "p_fdr_threshold", "field_significant", "n", "z_target"]) if smap is not None else None,
             "analogs": an.to_dict("records") if an is not None else [],
             "ahccd": ah.to_dict("records") if ah is not None else [],
-            "class_rule": self.cfg.raw.get("enso", {}).get("class_index", "oni").upper() + " JAS ± " +
-            str(self.cfg.raw.get("enso", {}).get("class_threshold", 0.5)) + " °C",
+            "class_rule": (lambda S: f"{S['class_index'].upper()} {S['class_season']} ± {S['class_threshold']:g} °C")(
+                __import__("vi_precip.enso_stats", fromlist=["settings"]).settings(self.cfg)),
         }
         self.js("enso.js", "enso", out)
         for k, df in (("enso_grid.csv", grid), ("enso_regressions.csv", regr), ("enso_composites.csv", comp),
@@ -379,8 +379,6 @@ class SiteBuilder:
         y, end = self.cfg.target_year, self.cfg.end_date
         base = self.cfg.baseline_years
         proc = self.pdir / "daily"
-        start_md, end_md = self.cfg.window_start_md, (end.month, end.day)
-        ndays = (dt.date(y, *end_md) - dt.date(y, *start_md)).days + 1
         n = 0
         for uid in precip["units"]["unit_id"]:
             m = met[met["unit_id"] == uid]
@@ -391,8 +389,8 @@ class SiteBuilder:
                 for c in STATION_SERIES:
                     if c not in g:
                         continue
-                    vcol = {"total_window": "valid_total_window", "total_oct": "valid_total_oct",
-                            "total_sep": "valid_total_sep", "driest30_mm": "valid_driest30"}.get(c, "valid_daily")
+                    vcol = {"total_window": "valid_total_window", "total_focus": "valid_total_focus",
+                            "driest30_mm": "valid_driest30"}.get(c, "valid_daily")
                     v = g[c].where(g[vcol].astype(bool)) if vcol in g else g[c]
                     s[c] = v.round(2).tolist()
                 for nd in (30, 45):  # dates of each year's driest N-day stretch (for hover text)
@@ -406,12 +404,12 @@ class SiteBuilder:
                     if tg.empty:
                         return None
                     ts = {}
-                    for per in ("oct", "window"):
+                    for per in ("focus", "window"):
                         q = tg[tg["period"] == per].sort_values("year")
                         ts[per] = {"years": q["year"].tolist(),
                                    **{v: q[f"{v}_mean"].where(q[f"{v}_valid"].astype(bool)).round(2).tolist()
                                       for v in TEMP_VARS}}
-                    return ts if any(x is not None for x in ts["oct"]["tmax"]) else None
+                    return ts if any(x is not None for x in ts["focus"]["tmax"]) else None
 
                 ts = tser(uid)
                 if ts:
@@ -425,29 +423,47 @@ class SiteBuilder:
                         rec["temp_members"] = parts
             p = proc / f"{uid}.parquet"
             if p.exists():
-                d = pd.read_parquet(p)
-                curves = []
-                for yy in base:
-                    c, miss = _cumulative(d, yy, start_md, end_md)
-                    if len(c) == ndays and miss <= 2:
-                        curves.append(c)
-                c, miss = _cumulative(d, y, start_md, end_md)
-                cum = {"ndays": ndays, "start": dt.date(y, *start_md).isoformat(), "n_years": len(curves)}
-                if curves:
-                    A = np.vstack(curves)
-                    cum |= {"p10": np.percentile(A, 10, axis=0).round(1), "p50": np.median(A, axis=0).round(1),
-                            "p90": np.percentile(A, 90, axis=0).round(1), "min": A.min(axis=0).round(1),
-                            "max": A.max(axis=0).round(1)}
-                if len(c):
-                    cum["target"] = np.round(c, 1)
-                    cum["target_missing"] = int(miss)
-                dd = d.loc[pd.Timestamp(y, *start_md):pd.Timestamp(y, *end_md)]
-                cum["daily"] = dd["precip"].round(1).tolist()
-                cum["daily_status"] = dd["status"].astype(str).tolist() if "status" in dd else []
-                rec["cumulative"] = cum
+                rec["cumulative"] = self._curves(pd.read_parquet(p), _cumulative)
             _write_js(self.out / "data" / "stations" / f"{uid}.js", f"st_{uid}", rec)
             n += 1
         return n
+
+    def _curves(self, d: pd.DataFrame, cumulative) -> dict:
+        """Accumulation curves for one station (option B): from the season start (context, when it is
+        earlier than the period start) and from the period start, each with the reference-year
+        percentiles and the target year; plus the daily values over the whole span. Day offsets of the
+        period and focus starts let the page shade them."""
+        cfg, y = self.cfg, self.cfg.target_year
+        season, period = cfg.season_period, cfg.periods["window"]
+        s0, e0 = season.bounds(y)
+        out = {"start": s0.isoformat(), "ndays": (e0 - s0).days + 1,
+               "period_offset": (cfg.start_date - s0).days,
+               "focus": [(cfg.focus_start - s0).days, (cfg.focus_end - s0).days] if cfg.has_focus else None}
+        for key, P in (("season", season), ("period", period)):
+            if key == "season" and out["period_offset"] == 0:
+                continue  # no context before the period: one set of curves
+            a, b = P.bounds(y)
+            nd = (b - a).days + 1
+            curves = []
+            for yy in cfg.baseline_years:
+                c, miss = cumulative(d, yy, P)
+                if len(c) == nd and miss <= 2:
+                    curves.append(c)
+            c, miss = cumulative(d, y, P)
+            q: dict = {"n_years": len(curves)}
+            if curves:
+                A = np.vstack(curves)
+                q |= {"p10": np.percentile(A, 10, axis=0).round(1), "p50": np.median(A, axis=0).round(1),
+                      "p90": np.percentile(A, 90, axis=0).round(1), "min": A.min(axis=0).round(1),
+                      "max": A.max(axis=0).round(1)}
+            if len(c):
+                q["target"] = np.round(c, 1)
+                q["target_missing"] = int(miss)
+            out[key] = q
+        dd = d.loc[pd.Timestamp(s0):pd.Timestamp(e0)]
+        out["daily"] = dd["precip"].round(1).tolist()
+        out["daily_status"] = dd["status"].astype(str).tolist() if "status" in dd else []
+        return out
 
     # ---- headline numbers (public summary)
     def headline(self, precip, temp, water, enso) -> dict:
@@ -457,46 +473,46 @@ class SiteBuilder:
             fin = (st["status"] == "final").to_numpy()
             thr = f"{self.cfg.wet_thresholds[0]:g}"
 
-            def arr(metric, field):
+            def arr(metric, field):  # values for final stations (NaN where the measure is missing)
                 v = precip["values"].get(f"{metric}|{thr}", {}).get(field)
-                return np.array([np.nan if x is None else x for x in v], float)[fin] if v else np.array([])
+                a = np.array([np.nan if x is None else x for x in v], float) if v else np.full(len(fin), np.nan)
+                return a[fin]
 
-            o, orank, on = arr("total_oct", "pct_of_median"), arr("total_oct", "rank_dry"), arr("total_oct", "n_years")
-            w, wrank = arr("total_window", "pct_of_median"), arr("total_window", "rank_dry")
-            s = arr("total_sep", "pct_of_median")
+            o, orank, on = arr("total_focus", "pct_of_median"), arr("total_focus", "rank_dry"), arr("total_focus", "n_years")
+            w, wrank, nw = arr("total_window", "pct_of_median"), arr("total_window", "rank_dry"), arr("total_window", "n_years")
             rp = arr("total_window", "rp_fit")
             isvi = st["region"].isin(VI_REGIONS).to_numpy()[fin]
             h["precip"] = {
-                "n": int(fin.sum()), "n_years": int(np.nanmax(on)) if len(on) else None,
-                "oct_pct_median": float(np.nanmedian(o)) if len(o) else None,
-                "oct_pct_median_vi": float(np.nanmedian(o[isvi])) if isvi.any() else None,
-                "oct_top3": int(np.nansum(orank <= 3)), "oct_driest": int(np.nansum(orank <= 1)),
+                "n": int(fin.sum()), "n_years": int(np.nanmax(nw)) if np.isfinite(nw).any() else None,
+                "focus_pct_median": float(np.nanmedian(o)) if len(o) else None,
+                "focus_pct_median_vi": float(np.nanmedian(o[isvi])) if isvi.any() else None,
+                "focus_top3": int(np.nansum(orank <= 3)), "focus_driest": int(np.nansum(orank <= 1)),
+                "window_pct_median_vi": float(np.nanmedian(w[isvi])) if isvi.any() and len(w) else None,
                 "window_pct_median": float(np.nanmedian(w)) if len(w) else None,
                 "window_rank_median": float(np.nanmedian(wrank)) if len(wrank) else None,
                 "window_top3": int(np.nansum(wrank <= 3)),
                 "window_rp_median": float(np.nanmedian(rp)) if np.isfinite(rp).any() else None,
-                "sep_pct_median": float(np.nanmedian(s)) if len(s) else None,
                 "wet_days": float(np.nanmedian(arr("n_wet_scaled", "value"))) if len(arr("n_wet_scaled", "value")) else None,
                 "wet_days_typical": float(np.nanmedian(arr("n_wet_scaled", "baseline_median"))) if len(arr("n_wet_scaled", "value")) else None,
             }
         if temp:
-            v = temp["values"].get("tmax|oct")
+            v = temp["values"].get("tmax|focus")
             if v:
                 a = np.array([np.nan if x is None else x for x in v["anom"]], float)
                 r = np.array([np.nan if x is None else x for x in v["rank_high"]], float)
                 pc = np.array([np.nan if x is None else x for x in v.get("pctl", [])], float)
-                h["temp"] = {"n": int(np.isfinite(a).sum()), "tmax_oct_anom": float(np.nanmedian(a)),
-                             "tmax_oct_above_median": int(np.nansum(pc > 50)) if len(pc) else None,
-                             "tmax_oct_warmer": int(np.nansum(a > 0)), "tmax_oct_top3": int(np.nansum(r <= 3))}
-                t2 = temp["values"].get("tmin|oct")
+                h["temp"] = {"n": int(np.isfinite(a).sum()), "tmax_anom": float(np.nanmedian(a)),
+                             "tmax_above_median": int(np.nansum(pc > 50)) if len(pc) else None,
+                             "tmax_warmer": int(np.nansum(a > 0)), "tmax_top3": int(np.nansum(r <= 3))}
+                t2 = temp["values"].get("tmin|focus")
                 if t2:
-                    h["temp"]["tmin_oct_anom"] = float(np.nanmedian([np.nan if x is None else x for x in t2["anom"]]))
+                    h["temp"]["tmin_anom"] = float(np.nanmedian([np.nan if x is None else x for x in t2["anom"]]))
         if water:
             rr = pd.DataFrame(water["rows"])
             fl = rr[rr["param"] == "flow"]
             h["water"] = {"n": len(rr), "n_lowest": int((rr["cat"] == 0).sum()), "n_top3": int((rr["cat"] <= 1).sum()),
                           "n_low_quarter": int((rr["cat"] <= 2).sum()),
-                          "flow_pct_median": float(fl["oct_pct_median_base"].median()) if len(fl) else None,
+                          "flow_pct_median": float(fl["focus_pct_median_base"].median()) if len(fl) else None,
                           "baseline_start": water["baseline_start"]}
         if enso:
             s = enso["summary"]
@@ -614,10 +630,15 @@ class SiteBuilder:
 
         d = {"title": "South Coast Climate Explorer",
              "tagline": "Temperature, precipitation and river flow in coastal British Columbia, with ENSO",
-             "feature": "Autumn {year}: how dry, and why?", "author": "David E Atkinson",
+             # the heading over the Summary page; placeholders: {start} {end} {period} {focus} {year}
+             "feature": "Southwest BC temperature and precipitation: amounts, trends and rankings, {period}",
+             "author": "David E Atkinson",
              "affiliation": "Dept of Geography, University of Victoria", "email": "datkinso@uvic.ca"}
         d |= {k: str(v) for k, v in (self.cfg.raw.get("site") or {}).items() if k in d}
-        d["feature"] = d["feature"].format(year=self.cfg.target_year)
+        c = self.cfg
+        lab = lambda x: f"{x:%b} {x.day}, {x.year}"
+        d["feature"] = d["feature"].format(year=c.season_label(c.target_year), start=lab(c.start_date),
+                                           end=lab(c.end_date), period=c.period_label_years, focus=c.focus_label)
         return {k: H.escape(v) for k, v in d.items()}
 
     def title(self) -> str:
@@ -668,11 +689,16 @@ class SiteBuilder:
                 "Vancouver Island, the Gulf Islands, the Sunshine Coast, Sea-to-Sky to Whistler and the Lower Mainland to Hope"),
             "water_desc": (self.cfg.raw.get("site") or {}).get("water_desc",
                 "south and central Vancouver Island (south of 49.8° N)"), "target_year": self.cfg.target_year, "end_date": e.isoformat(),
-            # all date labels come from Config (config.yaml, then --end-date / --focus-start)
-            "end_label": self.cfg.end_label, "oct_label": self.cfg.focus_label, "focus_label_long": self.cfg.focus_label_long,
+            # all date labels come from Config (config.yaml, then --start-date / --end-date / --focus-*)
+            "end_label": self.cfg.end_label, "focus_label": self.cfg.focus_label, "focus_label_long": self.cfg.focus_label_long,
             "window_label": self.cfg.window_label, "window_label_long": self.cfg.window_label_long,
-            "window_start": self.cfg.window_start.isoformat(), "window_start_label": self.cfg.window_start_label,
-            "focus_start": self.cfg.focus_start.isoformat(),
+            "period_label_years": self.cfg.period_label_years,
+            "window_start": self.cfg.start_date.isoformat(), "window_start_label": self.cfg.window_start_label,
+            "season_start": self.cfg.season_start.isoformat(), "season_start_label": self.cfg.season_start_label,
+            "focus_start": self.cfg.focus_start.isoformat(), "focus_end": self.cfg.focus_end.isoformat(),
+            "has_focus": self.cfg.has_focus, "crosses_year": self.cfg.crosses_year,
+            "season_labels": {str(y): self.cfg.season_label(y) for y in range(1950, self.cfg.target_year + 1)},
+            "target_label": self.cfg.season_label(self.cfg.target_year),
             "baseline": list(self.cfg.baseline), "thresholds": self.cfg.wet_thresholds,
             "regions": self.cfg.spatial.region_names, "vi_regions": VI_REGIONS,
             "built": dt.datetime.now().isoformat(timespec="minutes"), "vintage": vint, "synthetic": self.synthetic,

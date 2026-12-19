@@ -43,7 +43,9 @@ def settings(cfg: Config) -> dict:
         "min_years_map": int(h.get("min_years_map", 10)),
         "min_years_enso": int(h.get("min_years_enso", 30)),
         "enso_start": int(h.get("enso_start", 1950)),
-        "max_missing": h.get("max_missing", {"oct": 2, "sepoct": 4, "last7": 1}),
+        # allowed missing days per period (older configs used the keys oct / sepoct)
+        "max_missing": {"focus": 2, "window": 4, "last7": 1,
+                        **{{"oct": "focus", "sepoct": "window"}.get(k, k): v for k, v in (h.get("max_missing") or {}).items()}},
         "exclude": h.get("exclude", {"08HB084": "Puntledge below the diversion"}),
         "reviewed_natural": [str(x) for x in h.get("reviewed_natural", [])],
         "map_domain": h.get("map_domain", "south_vi"),
@@ -257,26 +259,30 @@ class Hydro:
 
 
 # ------------------------------------------------------------------ annual series and ranks
-def _bounds(per: str, y: int, end: dt.date, focus_md: tuple[int, int] = (10, 1),
-            window_md: tuple[int, int] = (9, 1)):
-    """Period bounds in year y: "oct" = focus period (focus_md to end), "sepoct" = window (window_md to end),
-    "last7" = the last 7 days to the end date."""
-    e = pd.Timestamp(y, end.month, end.day)
-    if per == "last7":
-        return e - pd.Timedelta(days=6), e
-    return (pd.Timestamp(y, *focus_md) if per == "oct" else pd.Timestamp(y, *window_md)), e
+HYDRO_PERIODS = ("focus", "window", "last7")  # focus sub-period, whole period, last 7 days to the end
 
 
-def annual(d: pd.DataFrame, par: str, end: dt.date, max_missing: dict,
-           focus_md: tuple[int, int] = (10, 1), window_md: tuple[int, int] = (9, 1)) -> pd.DataFrame:
+def _periods(cfg: Config) -> dict:
+    """Period objects for the river series (all may cross January 1)."""
+    from .config import Period
+
+    e = cfg.end_date
+    return {"focus": cfg.periods["focus"], "window": cfg.periods["window"],
+            "last7": Period.between("last7", e - dt.timedelta(days=6), e, cfg.target_year)}
+
+
+def annual(d: pd.DataFrame, par: str, cfg: Config, max_missing: dict) -> pd.DataFrame:
+    """Mean flow (or level) per season year and period; a period counts with at most max_missing[per]
+    missing days."""
     s = d[d["param"] == par].set_index("date")["value"]
     s = s[~s.index.duplicated(keep="first")]
     rows = []
     if s.empty:
         return pd.DataFrame(columns=["year", "period", "value"])
-    for y in range(s.index.min().year, end.year + 1):
-        for per in ("oct", "sepoct", "last7"):
-            a, b = _bounds(per, y, end, focus_md, window_md)
+    P = _periods(cfg)
+    for y in range(s.index.min().year, cfg.end_date.year + 1):
+        for per in HYDRO_PERIODS:
+            a, b = (pd.Timestamp(x) for x in P[per].bounds(y))
             sub = s.loc[a:b]
             if (b - a).days + 1 - sub.notna().sum() <= int(max_missing[per]):
                 rows.append({"year": y, "period": per, "value": float(sub.mean())})
@@ -304,7 +310,7 @@ def rank_of(series: pd.DataFrame, per: str, ty: int, y0: int, tag: str, par: str
 
 def station_ranks(a: pd.DataFrame, par: str, ty: int, y0: int) -> dict:
     res = {}
-    for per in ("oct", "sepoct", "last7"):
+    for per in HYDRO_PERIODS:
         res |= rank_of(a, per, ty, y0, "base", par) | rank_of(a, per, ty, 0, "rec", par)
     return res
 
@@ -330,16 +336,16 @@ def run(cfg: Config, refresh_recent: bool = False, session=None) -> dict[str, Pa
             log.error("%s: %s", r["station"], ex)
             continue
         par = "flow" if (d["param"] == "flow").any() and not r["is_lake"] else "level"
-        a = annual(d, par, end, S["max_missing"], cfg.focus_start_md, cfg.window_start_md)
+        a = annual(d, par, cfg, S["max_missing"])
         if a.empty:
             continue
         rk = station_ranks(a, par, ty, S["baseline_start"])
-        if not rk.get("oct_n_base") or rk["oct_n_base"] < S["min_years_map"]:
+        if not rk.get("focus_n_base") or rk["focus_n_base"] < S["min_years_map"]:
             continue
-        a0, b0 = _bounds("oct", ty, end, cfg.focus_start_md, cfg.window_start_md)
+        a0, b0 = (pd.Timestamp(x) for x in _periods(cfg)["focus"].bounds(ty))
         src = d[(d["param"] == par) & d["date"].between(a0, b0)]["source"]
         rows.append({**r.to_dict(), "param": par, "first_year": int(a["year"].min()), **rk,
-                     "baseline_start": S["baseline_start"], "oct_provisional_days": int((src == "provisional").sum())})
+                     "baseline_start": S["baseline_start"], "focus_provisional_days": int((src == "provisional").sum())})
         series_all.append(a.assign(station=r["station"], param=par))
     ranks = pd.DataFrame(rows)
     ranks.to_csv(cfg.tables_dir / f"hydro_ranks_{ty}.csv", index=False)
@@ -371,9 +377,9 @@ def run(cfg: Config, refresh_recent: bool = False, session=None) -> dict[str, Pa
         except Exception as ex:
             log.error("%s: %s", r["station"], ex)
             continue
-        a = annual(d, "flow", end, S["max_missing"], cfg.focus_start_md, cfg.window_start_md)
+        a = annual(d, "flow", cfg, S["max_missing"])
         a = a[a["year"] >= S["enso_start"]]
-        n = a[(a["period"] == "oct") & (a["year"] < ty)]["year"].nunique()
+        n = a[(a["period"] == "focus") & (a["year"] < ty)]["year"].nunique()
         if n < S["min_years_enso"]:
             continue
         nat.append(a.assign(station=r["station"], name=r["name"], lon=r["lon"], lat=r["lat"], rhbn=r["rhbn"],

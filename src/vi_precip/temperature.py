@@ -50,10 +50,10 @@ def _max_run(mask: np.ndarray) -> int:
     return int((np.flatnonzero(dd == -1) - np.flatnonzero(dd == 1)).max())
 
 
-def periods(cfg: Config) -> dict[str, tuple[tuple[int, int], tuple[int, int]]]:
-    e = (cfg.end_date.month, cfg.end_date.day)
-    # "oct" = focus period, "window" = window start to end date, "sep" = calendar September
-    return {"oct": (cfg.focus_start_md, e), "window": (cfg.window_start_md, e), "sep": ((9, 1), (9, 30))}
+def periods(cfg: Config) -> dict:
+    """The periods temperature is summarised over: "focus" (the highlighted sub-period) and "window"
+    (the whole period), as Config Periods (they may cross January 1)."""
+    return {"focus": cfg.periods["focus"], "window": cfg.periods["window"]}
 
 
 def period_stats(d: pd.DataFrame, years: list[int], pers: dict) -> pd.DataFrame:
@@ -61,8 +61,9 @@ def period_stats(d: pd.DataFrame, years: list[int], pers: dict) -> pd.DataFrame:
     d = d[~d.index.duplicated(keep="last")]
     rows = []
     for y in years:
-        for per, (a, b) in pers.items():
-            idx = pd.date_range(pd.Timestamp(y, *a), pd.Timestamp(y, *b), freq="D")
+        for per, P in pers.items():
+            a, b = P.bounds(y)
+            idx = pd.date_range(pd.Timestamp(a), pd.Timestamp(b), freq="D")
             sub = d.reindex(idx)
             n = len(idx)
             allow = round(5 * n / 30)
@@ -133,9 +134,9 @@ def build(cfg: Config, years: list[int] | None = None, start=None) -> tuple[pd.D
     for i in range(len(units)):
         for j in range(i + 1, len(units)):
             a, b = units.iloc[i], units.iloc[j]
-            if a["tier_tmax_oct"] <= 2 and b["tier_tmax_oct"] <= 2 and \
+            if a["tier_tmax_focus"] <= 2 and b["tier_tmax_focus"] <= 2 and \
                     haversine_km(a.lon, a.lat, b.lon, b.lat) < 1.0 and abs((a.elev_m or 0) - (b.elev_m or 0)) < 20:
-                lose, keep_u = (i, b) if a["nbase_tmax_oct"] < b["nbase_tmax_oct"] else (j, a)
+                lose, keep_u = (i, b) if a["nbase_tmax_focus"] < b["nbase_tmax_focus"] else (j, a)
                 units.loc[units.index[lose], "duplicate_of"] = keep_u["unit_id"]
     return units, stats, daily
 
@@ -185,7 +186,7 @@ def run(cfg: Config) -> dict[str, Path]:
     an.to_csv(paths["temperature_anomalies"], index=False)
     write_stamp(cfg, "temperature")
     if len(an):
-        g = an[an["period"] == "oct"].groupby("var")
+        g = an[an["period"] == "focus"].groupby("var")
         print(f"\nTemperature, {cfg.focus_label} {cfg.target_year} (median of {g.size().max()} units):")
         print(pd.DataFrame({"anom_C": g["anom"].median().round(2), "top3_warm": g["rank_high"].apply(lambda r: int((r <= 3).sum())),
                             "median_rank": g["rank_high"].median()}).to_string())

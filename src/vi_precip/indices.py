@@ -47,7 +47,7 @@ LABELS = {
     "flavour": "Niño 3 − Niño 4 (EP flavour)",
 }
 RUNNING3 = {"oni", "roni"}  # values are 3-month running means; month = centre month
-SEASONS = {"JJA": (6, 7, 8), "JAS": (7, 8, 9), "AS": (8, 9), "S": (9,)}
+SEASONS = {"JJA": (6, 7, 8), "JAS": (7, 8, 9), "AS": (8, 9), "S": (9,)}  # the default (Sep 1 start) set; see seasons_for
 ENSO_INDICES = ["nino34", "roni", "oni", "mei", "soi", "flavour"]
 FILTER_INDICES = ["pna", "pdo"]
 
@@ -163,19 +163,65 @@ def fetch_all(cfg: Config, refresh: bool = False) -> pd.DataFrame:
     return m[["index", "year", "month", "value"]]
 
 
-def seasonal(monthly: pd.DataFrame) -> pd.DataFrame:
+_LETTERS = "JFMAMJJASOND"
+
+
+def _season_name(months: list[tuple[int, int]]) -> str:
+    return "".join(_LETTERS[m - 1] for _, m in months)
+
+
+def seasons_for(cfg: Config) -> dict[str, list[tuple[int, int]]]:
+    """Index seasons matched to the analysis period, as {name: [(year offset, month), ...]}, where the
+    offset is relative to the season year (the end date's year; -1 = the calendar year before).
+
+    Leading the period (the index before the rain):
+      - 3 months ending the month before the period starts   (Sep 1 start -> JJA)
+      - 3 months ending in the start month                    (-> JAS, the pre-registered season)
+      - 2 months ending in the start month                    (-> AS)
+      - the start month                                       (-> S)
+    Concurrent: 3 months centred on the period's middle day     (Sep 1-Oct 26 -> ASO)."""
+    Y = cfg.end_date.year
+
+    def months_back(d: dt.date, n: int, skip: int = 0) -> list[tuple[int, int]]:
+        y, m = d.year, d.month
+        out = []
+        for k in range(skip, skip + n):
+            yy, mm = (y * 12 + (m - 1) - k) // 12, (y * 12 + (m - 1) - k) % 12 + 1
+            out.append((yy - Y, mm))
+        return out[::-1]
+
+    start = cfg.start_date
+    mid = start + (cfg.end_date - start) / 2
+    nxt = dt.date(mid.year + (mid.month == 12), mid.month % 12 + 1, 1)  # a day in the month after the middle
+    cand = [months_back(start, 3, skip=1), months_back(start, 3), months_back(start, 2), months_back(start, 1),
+            months_back(nxt, 3)]
+    out: dict[str, list[tuple[int, int]]] = {}
+    for ms in cand:
+        if ms not in out.values():
+            out[_season_name(ms)] = ms
+    return out
+
+
+DEFAULT_SEASONS = {"JJA": [(0, 6), (0, 7), (0, 8)], "JAS": [(0, 7), (0, 8), (0, 9)], "AS": [(0, 8), (0, 9)], "S": [(0, 9)]}
+
+
+def seasonal(monthly: pd.DataFrame, seasons: dict | None = None) -> pd.DataFrame:
+    """Seasonal index values per season year. Plain indices: the mean of the months. ONI/RONI are
+    already 3-month running means: a 3-month season takes the value at its centre month; shorter
+    seasons are skipped for them."""
+    seasons = seasons or DEFAULT_SEASONS
     rows = []
     for name, g in monthly.groupby("index"):
         s = g.set_index(["year", "month"])["value"]
         for y in sorted(g["year"].unique()):
-            for sn, months in SEASONS.items():
+            for sn, months in seasons.items():
                 if name in RUNNING3:
-                    centre = {"JJA": 7, "JAS": 8, "AS": None, "S": None}[sn]
-                    if centre is None:
+                    if len(months) != 3:
                         continue
-                    v = s.get((y, centre), np.nan)
+                    off, mo = months[1]
+                    v = s.get((y + off, mo), np.nan)
                 else:
-                    vals = [s.get((y, mo), np.nan) for mo in months]
+                    vals = [s.get((y + off, mo), np.nan) for off, mo in months]
                     v = float(np.mean(vals)) if all(np.isfinite(vals)) else np.nan
                 if np.isfinite(v):
                     rows.append({"index": name, "year": int(y), "season": sn, "value": round(float(v), 4)})
@@ -184,7 +230,7 @@ def seasonal(monthly: pd.DataFrame) -> pd.DataFrame:
 
 def run(cfg: Config, refresh: bool = False) -> dict[str, Path]:
     m = fetch_all(cfg, refresh)
-    s = seasonal(m)
+    s = seasonal(m, seasons_for(cfg))
     out = cfg.data_dir / "processed"
     out.mkdir(parents=True, exist_ok=True)
     m.to_parquet(out / "indices_monthly.parquet", index=False)

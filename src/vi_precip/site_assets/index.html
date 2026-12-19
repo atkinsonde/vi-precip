@@ -51,8 +51,8 @@
         <p class="note">Each dot is a weather station with a long enough record. Hover for details; click to open the station.</p>
       </div>
       <div class="card">
-        <h3>Rain since <span data-meta="window_start_label">Sep 1</span></h3>
-        <div class="controls"><label>Station <select id="sum-st"></select></label></div>
+        <h3>Rain since <span data-cum-title="sum-cum">the season start</span></h3>
+        <div class="controls"><label>Station <select id="sum-st"></select></label><label class="cum-mode-wrap">Accumulate from <select class="cum-mode"></select></label></div>
         <div class="plot tall" id="sum-cum"></div>
         <p class="note" id="sum-cum-note"></p>
       </div>
@@ -84,11 +84,11 @@
     <p class="help" id="s-help"></p>
     <div id="s-info" class="note"></div>
     <div class="grid2e">
-      <div class="card"><h3>Accumulated since <span data-meta="window_start_label">Sep 1</span></h3><div class="plot tall" id="s-cum"></div></div>
+      <div class="card"><h3>Accumulated since <span data-cum-title="s-cum">the season start</span></h3><div class="controls"><label class="cum-mode-wrap">Accumulate from <select class="cum-mode"></select></label></div><div class="plot tall" id="s-cum"></div></div>
       <div class="card"><h3 id="s-series-title">Year by year</h3><div class="plot tall" id="s-series"></div></div>
     </div>
     <div class="grid2e" style="margin-top:16px">
-      <div class="card"><h3>Daily precipitation, <span data-meta="window_label">window</span></h3><div class="plot short" id="s-daily"></div>
+      <div class="card"><h3>Daily precipitation since <span data-meta="season_start_label">the season start</span></h3><div class="plot short" id="s-daily"></div>
         <p class="note">Grey bars: multi-day accumulations (several days reported as one total; the amount is shown on the reporting day).</p></div>
       <div class="card"><h3>Temperature, year by year</h3><div class="plot short" id="s-temp"></div><p class="note" id="s-temp-note"></p></div>
     </div>
@@ -160,8 +160,9 @@
         <div class="note" id="e-map-note"></div></div>
       <div class="card"><h3>Analogue years</h3><div class="tablewrap" id="e-analog"></div>
         <h3>Homogenised data check (AHCCD)</h3><div class="tablewrap" id="e-ahccd"></div>
-        <p class="note">October correlation with the primary index from Adjusted and Homogenized Canadian Climate Data (whole October)
-          against the raw station record over the focus period at the same site.</p></div>
+        <p class="note">Correlation with the primary index from Adjusted and Homogenized Canadian Climate Data (AHCCD gives whole months,
+          so it uses the complete calendar months inside the period, listed under "Months") against the raw station record over the
+          whole period at the same site. Empty when no complete month lies inside the period.</p></div>
     </div>
   </section>
 
@@ -184,7 +185,7 @@
     </ul>
     <h2>Precipitation</h2>
     <ul>
-      <li>Window: <span data-meta="window_label">window</span>; focus period: <span data-meta="oct_label">focus</span>; the same calendar dates are used in every year. Reference period = <span data-meta="baseline_label">2000–2025</span>; "typical" means the
+      <li>Period: <span data-meta="period_label_years">period</span>; highlighted sub-period (if any): <span data-meta="focus_label">sub-period</span>; accumulation charts start at <span data-meta="season_start_label">the season start</span>; the same calendar dates are used in every year. Reference period = <span data-meta="baseline_label">2000–2025</span>; "typical" means the
         reference-period median for the same calendar dates (not ECCC's official 1991–2020 climate normals). The target year is
         never part of its own reference.</li>
       <li>A period total counts if no more than 2 days are missing. Multi-day accumulations (flag A, and the "C" days that precede them)
@@ -195,7 +196,7 @@
         wet-day estimator.</li>
       <li>Ranks are among the reference years plus the target year ("3rd driest of 27" = only two drier years since <span data-meta="baseline_start">2000</span>).
         Return periods: empirical, and from a gamma fit with a mixed zero (bootstrap interval).</li>
-      <li>Driest N-day period: the lowest running N-day total that starts on or after the window start and ends by the end date.</li>
+      <li>Driest N-day period: the lowest running N-day total that lies inside the period. Periods that cross January 1 are labelled by the year they end in (e.g. 2025–26).</li>
     </ul>
     <h2>Temperature</h2>
     <ul><li>Period means of daily max, min and range. A period counts with ≤ 5 missing days per 30 and ≤ 3 in a row. Only composites
@@ -209,8 +210,9 @@
     <h2>ENSO correspondence</h2>
     <ul>
       <li>Every station series is converted to rank-based standard scores (z-scores from ranks); regional series are the mean score, re-scored.</li>
-      <li>Primary test, fixed in advance: Vancouver Island window precipitation against Jul–Sep Niño 3.4, one-sided (El Niño → drier),
-        linear trends removed, Spearman correlation, permutation p-value. Repeated on the long record (1950 onward) as a check.</li>
+      <li>Primary test, fixed in advance for a September 1 start: Vancouver Island period precipitation against Jul–Sep Niño 3.4, one-sided (El Niño → drier),
+        linear trends removed, Spearman correlation, permutation p-value. Repeated on the long record (1950 onward) as a check. For any other
+        period the index seasons follow the period and the test is labelled exploratory.</li>
       <li>All other combinations (seasons × indices × measures × records) are exploratory and controlled with Benjamini–Hochberg FDR.
         Station maps use the Wilks (2016) field-significance rule.</li>
       <li>Composites: El Niño / neutral / La Niña years by <span id="class-rule">ONI JAS ± 0.5 °C</span>.</li>

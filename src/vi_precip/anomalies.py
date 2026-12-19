@@ -22,8 +22,7 @@ from .config import Config
 # metric: (dry direction, validity column, family)
 METRICS: dict[str, tuple[str, str, str]] = {
     "total_window": ("low", "valid_total_window", "total"),
-    "total_sep": ("low", "valid_total_sep", "total"),
-    "total_oct": ("low", "valid_total_oct", "total"),
+    "total_focus": ("low", "valid_total_focus", "total"),
     "driest30_mm": ("low", "valid_driest30", "total"),
     "driest45_mm": ("low", "valid_driest45", "total"),
     "n_wet_scaled": ("low", "valid_daily", "count"),
@@ -44,7 +43,7 @@ METRICS: dict[str, tuple[str, str, str]] = {
     "frac_dry": ("high", "valid_daily", "fraction"),
     "n_events": ("low", "valid_daily", "count"),
     "event_max_total": ("low", "valid_daily", "amount"),
-    "onset_days": ("high", "valid_total_window", "days"),
+    "half_days": ("high", "valid_total_window", "days"),
 }
 
 
@@ -116,10 +115,10 @@ def anomalies(metrics: pd.DataFrame, units: pd.DataFrame, cfg: Config, n_boot: i
                 continue
             base = gb.loc[gb[vcol].astype(bool), m].to_numpy(dtype=float)
             x = float(tgt[m]) if pd.notna(tgt[m]) else np.nan
-            if m == "onset_days":
-                # censored = not reached by the end date: treat as later than any observed onset
-                base = np.where(np.isnan(base) & gb.loc[gb[vcol].astype(bool), "onset_censored"].astype(bool).to_numpy(), np.inf, base)
-                if np.isnan(x) and bool(tgt.get("onset_censored", False)):
+            if m == "half_days":
+                # censored = not reached by the end date: treat as later than any observed date
+                base = np.where(np.isnan(base) & gb.loc[gb[vcol].astype(bool), "half_censored"].astype(bool).to_numpy(), np.inf, base)
+                if np.isnan(x) and bool(tgt.get("half_censored", False)):
                     x = np.inf
             base = base[~np.isnan(base)]
             n = len(base)
@@ -165,9 +164,8 @@ def wide_summary(anom: pd.DataFrame, cfg: Config) -> pd.DataFrame:
     base = a[keys].drop_duplicates("unit_id").set_index("unit_id")
     pieces = {}
     spec = {
-        "total_oct": ["value", "baseline_median", "pct_of_median", "pctl", "rank_dry", "n_years", "spi", "rp_emp",
+        "total_focus": ["value", "baseline_median", "pct_of_median", "pctl", "rank_dry", "n_years", "spi", "rp_emp",
                       "record_dry", "lower_bound"],
-        "total_sep": ["value", "baseline_median", "pct_of_median", "pctl", "rank_dry", "n_years", "spi"],
         "driest30_mm": ["value", "baseline_median", "pct_of_median", "pctl", "rank_dry", "n_years", "record_dry"],
         "driest45_mm": ["value", "baseline_median", "pct_of_median", "pctl", "rank_dry", "n_years", "record_dry"],
         "total_window": ["value", "baseline_median", "pct_of_median", "pctl", "rank_dry", "n_years", "spi", "rp_emp",
@@ -179,12 +177,12 @@ def wide_summary(anom: pd.DataFrame, cfg: Config) -> pd.DataFrame:
         "n_heavy_p95": ["value", "baseline_median"],
         "spell_max_win": ["value", "baseline_median", "pctl", "rank_dry", "n_years"],
         "frac_dry": ["value", "rank_dry"],
-        "onset_days": ["value", "baseline_median", "rank_dry"],
+        "half_days": ["value", "baseline_median", "rank_dry"],
     }
     for m, cols in spec.items():
         s = a[a["metric"] == m].set_index("unit_id")[cols]
         s.columns = [f"{m}__{c}" for c in cols]
         pieces[m] = s
     out = base.join(list(pieces.values()), how="left").reset_index()
-    sort = "total_oct__pct_of_median" if "total_oct__pct_of_median" in out else "total_window__pct_of_median"
+    sort = "total_focus__pct_of_median" if "total_focus__pct_of_median" in out else "total_window__pct_of_median"
     return out.sort_values(["region", sort]).reset_index(drop=True)

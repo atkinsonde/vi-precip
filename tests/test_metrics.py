@@ -44,14 +44,14 @@ def test_spells_censoring_and_window(cfg):
     v = np.where(idx < "2026-08-21", 5.0, 0.0)
     v[idx == "2026-09-11"] = 8.0
     a = ann_from(list(v))
-    refs = {"p50": 3, "p75": 5, "p90": 8, "p95": 9, "sep_median": 50.0, "p_wet": 0.4}
+    refs = {"p50": 3, "p75": 5, "p90": 8, "p95": 9, "period_median": 100.0, "p_wet": 0.4}
     row, bins, spells = metrics.year_metrics(a, cfg, 2026, 1.0, refs, metrics.block_totals(a))
     first, last = spells[0], spells[-1]
     assert first["full_len"] == 21 and first["days_in_window"] == 10 and not first["left_censored"]
     assert last["right_censored"] and last["days_in_window"] == (dt.date(2026, 10, 26) - dt.date(2026, 9, 12)).days + 1
     assert row["spell_max_win"] == last["days_in_window"]
     assert row["spell_max_full"] == last["days_in_window"]
-    assert row["n_wet"] == 1 and row["onset_censored"]  # 8 mm never reaches the 50 mm September median
+    assert row["n_wet"] == 1 and row["half_censored"]  # 8 mm never reaches half of the 100 mm typical period total
     fixed = {b["bin"]: b["n_days"] for b in bins if b["scheme"] == "fixed"}
     assert fixed["5–10"] == 1 and fixed["<0.2"] == 55
 

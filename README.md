@@ -41,13 +41,15 @@ This needs Python 3.10 or newer. All commands below run from the project folder.
 
 Smaller options:
 
-- `--end-date 2026-10-31` overrides the analysis end date for one run without
-  editing the config.
-- `--start-date 2026-11-01` changes the window start for one run (default `analysis.window_start`,
-  September 1). It must be in the same year as the end date. If the focus period would then begin
-  before the window, it moves to the window start.
-- `--focus-start 10-15` changes the start of the headline (focus) period for one run
-  (default `analysis.focus_start`, October 1).
+- Dates for one run, without editing the config (defaults in `config.yaml` → `analysis`):
+  - `--start-date 2025-11-01 --end-date 2026-02-15`: the period everything is computed and ranked
+    for. It may cross January 1; seasons are then labelled by the year they end ("2025–26"). With only
+    `--end-date`, the configured start month-day is kept (e.g. Sep 1 before the end date).
+  - `--focus-start 12-01 --focus-end 12-31`: an optional highlighted sub-period inside the period,
+    shaded on the charts and ranked on its own (`--focus-start none` for no sub-period). If the
+    configured sub-period falls outside a new period, it is dropped with a note.
+  - Accumulation charts start at `analysis.season_start` (Sep 1 by default) when that is before the
+    period start; a switch on the chart accumulates from the period start instead.
 - `python run.py update` refreshes recent data, then reruns the inventory and
   metrics. A cached year is re-downloaded only until 60 days after that year ends,
   because ECCC revises recent values. Late-reporting staffed stations move from

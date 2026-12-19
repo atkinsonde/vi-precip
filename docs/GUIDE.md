@@ -13,7 +13,7 @@ Coherence tabs. Edit the paragraph here and rebuild the site (`python run.py sit
 
 The years each value is compared with: 2000–2025 by default (`analysis.baseline` in
 `config/config.yaml`). The current year is never part of its own reference. The same calendar
-dates are used in every year, so a 26-day October is compared with 26-day Octobers.
+dates are used in every year, so a period of 26 October days is compared with the same 26 days in every other year.
 
 ### Typical {#typical}
 
@@ -21,16 +21,25 @@ The median over the reference period, for the same station and the same dates. H
 reference years were above it and half below. It is not Environment and Climate Change Canada's
 official 1991–2020 climate normal.
 
-### Focus period {#focus}
+### Period {#window}
 
-The headline period: from the focus start date (October 1 by default; `analysis.focus_start`, or
-`--focus-start MM-DD` on the command line) to the end date. Everything labelled with those dates
-(for example "Oct 1–26") uses it.
+The dates everything is computed and ranked for: from the start date to the end date
+(`analysis.start_date` and `analysis.end_date`, or `--start-date` and `--end-date`). Wet days, dry
+spells, intensity and the driest 30/45 days are all measured inside it. A period may cross January 1
+(for example November 1 to February 15); each winter is then labelled by the year it ends in, so
+"2025–26" is the season that ended in 2026.
 
-### Window {#window}
+### Highlighted sub-period {#focus}
 
-The window start (`analysis.window_start`, September 1 by default) to the end date. Wet days, dry spells, intensity and the driest 30/45 days are all
-measured inside this window.
+An optional stretch inside the period (`analysis.focus_start` / `focus_end`, or `--focus-start` /
+`--focus-end`), shaded on the charts and ranked on its own, to see how part of a season contributed
+to the whole. Without one, only the period is shown.
+
+### Season start {#season}
+
+Where the accumulation charts begin (`analysis.season_start`, September 1 by default): the last
+season start on or before the period start. The period is then seen against the season so far, and a
+switch on the chart accumulates from the period start instead.
 
 ### Rank {#rank}
 
@@ -63,22 +72,18 @@ complete current period. "Provisional" stations are missing 3–10 days of the c
 
 ## Precipitation measures
 
-### Focus-period total {#total_oct}
+### Period total {#total_window}
 
-Total precipitation over the focus period (October 1 to the end date by default), in mm. Days
-reported as one multi-day total count in full. Valid if no more than 2 days are missing.
+Total precipitation from the start date to the end date, in mm. Days reported as one multi-day total
+count in full. Valid if no more than 2 days are missing.
 
-### Window total {#total_window}
+### Sub-period total {#total_focus}
 
-Total precipitation from the window start to the end date, in mm. Same rules as the focus-period total.
-
-### September total {#total_sep}
-
-Total precipitation for the whole of September, in mm.
+Total precipitation over the highlighted sub-period, in mm. Same rules as the period total.
 
 ### Driest 30 days {#driest30_mm}
 
-The lowest total over any 30 consecutive days between the window start and the end date, in mm. Each
+The lowest total over any 30 consecutive days between the start and end dates, in mm. Each
 year finds its own driest 30-day stretch (so the dates differ from year to year; hover a bar on
 the Stations tab to see them), and the years are then compared. It measures how dry the driest
 month-long stretch of the period was, wherever it fell. A stretch counts if no more than 2 of its
@@ -90,48 +95,48 @@ As the driest 30 days, for 45 consecutive days.
 
 ### Wet days {#n_wet_scaled}
 
-The number of days in the window with at least the wet-day threshold (1.0 mm by default; 0.2 mm
+The number of days in the period with at least the wet-day threshold (1.0 mm by default; 0.2 mm
 as a sensitivity option). Days hidden inside a multi-day total are estimated from the station's
 usual chance of rain, and missing days are scaled, so stations with a few gaps stay comparable.
 
 ### Wet-day intensity {#sdii}
 
 The average amount on a wet day: total precipitation on wet days divided by the number of wet days
-in the window, in mm per wet day (often called SDII, the simple daily intensity index). It is an
+in the period, in mm per wet day (often called SDII, the simple daily intensity index). It is an
 average over every wet day, including the many light ones, not a daily maximum, so it is much
 smaller than the wettest day. For the largest single day, see "Wettest day".
 
 ### Longest dry spell {#spell_max_win}
 
-The longest run of consecutive dry days (below the wet-day threshold) inside the window, in days.
-A spell that started before the window counts only its days inside it.
+The longest run of consecutive dry days (below the wet-day threshold) inside the period, in days.
+A spell that started before the period counts only its days inside it.
 
 ### Fraction of days dry {#frac_dry}
 
-The share of days in the window below the wet-day threshold (0 to 1).
+The share of days in the period below the wet-day threshold (0 to 1).
 
 ### Dry spells of 7 days or more {#n_spells_ge7}
 
-How many separate dry spells of at least 7 days occurred in the window.
+How many separate dry spells of at least 7 days occurred in the period.
 
-### Days to a typical September's rain {#onset_days}
+### Days to half the typical total {#half_days}
 
-How many days after the window start it took for precipitation accumulated since the window start to reach the
-station's typical (median) September total. A late date means a slow start to the wet season; if
-the amount was never reached by the end date, the value is missing.
+How many days after the period start it took for half of the station's typical (median) period
+total to fall. Early means a wet start; late means a slow start. If half the typical amount had not
+fallen by the end date, the value is missing (and the year counts as later than any other).
 
 ### Wettest day {#max_daily}
 
-The largest single-day total in the window, in mm.
+The largest single-day total in the period, in mm.
 
 ### Heavy-precipitation days {#n_heavy_p95}
 
-Days in the window above the station's own 95th percentile of wet-day amounts (from the reference
+Days in the period above the station's own 95th percentile of wet-day amounts (from the reference
 years, same dates).
 
 ### Log anomalies: frequency and intensity {#a_N}
 
-The window total is split into two parts: ln(P/P̄) = ln(N/N̄) + ln(I/Ī), where N is the number of
+The period total is split into two parts: ln(P/P̄) = ln(N/N̄) + ln(I/Ī), where N is the number of
 wet days and I the wet-day intensity, each against its reference median. A negative frequency term
 means fewer wet days than typical; a negative intensity term means less rain per wet day. The two
 add up (approximately) to the total anomaly.
@@ -178,7 +183,8 @@ are "not checked", and other gauges may also be influenced by a dam or weir.
 - **Summary boxes**: the headline numbers. Each is a median across stations; the link at the bottom
   of each box shows which stations are included.
 - **Map**: each station's focus-period precipitation as % of typical.
-- **Rain since the window start**: accumulated precipitation for the chosen station. Red: this year.
+- **Rain since the season start**: accumulated precipitation for the chosen station, from the season
+  start, with the period shaded (switch "Accumulate from" to start at the period instead). Red: this year.
   Dashed: the reference-period median. Dark grey band: the middle 80% of reference years. Light grey:
   the full range (driest to wettest year).
 
@@ -189,10 +195,10 @@ ranks the same stations; the table below lists the numbers. Click a dot to open 
 
 ### Stations
 
-- **Accumulated since the window start**: as on the Summary tab.
+- **Accumulated**: as on the Summary tab.
 - **Year by year**: the chosen measure for every year; red is this year, the dashed line the
   reference-period median.
-- **Daily precipitation in the window**: one bar per day; grey bars are multi-day totals reported on
+- **Daily precipitation in the period**: one bar per day; grey bars are multi-day totals reported on
   one day.
 - **Temperature, year by year**: focus-period averages of Tmax (red) and Tmin (blue).
 - **All measures**: this year's value, the typical value, % of typical and rank for every measure.
@@ -213,15 +219,18 @@ gauge; the dot is this year's rank.
 ### ENSO
 
 - **Pre-registered test**: the one test fixed before looking at the results: Vancouver Island
-  window precipitation against July–September Niño 3.4, expecting El Niño years to be drier.
+  period precipitation against July–September Niño 3.4, expecting El Niño years to be drier. For any
+  other period the index season follows the period and the test is labelled exploratory.
 - **Scatter**: each dot is a year; the line and band are a least-squares fit and 90% prediction band
   from years before this one. This year (red) is not used in the fit.
-- **Correlation by index and season**: every combination tested; ✱ marks results that survive
+- **Correlation by index and season**: the seasons follow the period: three leading seasons (the 3
+  months before the start month, the 3 months ending in it, the 2 months ending in it, the start month)
+  and one concurrent season (3 months around the middle of the period). Every combination tested; ✱ marks results that survive
   correction for testing many combinations (Benjamini–Hochberg, q ≤ 0.10).
 - **Composites**: average score in El Niño, neutral and La Niña years.
 - **Regressions**: ENSO alone; ENSO plus the part of PDO not explained by ENSO; PNA; ENSO plus PNA.
 - **Station by station**: each station's correlation; thick outlines pass a field-significance test.
-- **Analogue years**: past years with a similar ENSO state, and how their window turned out.
+- **Analogue years**: past years with a similar ENSO state, and how their period turned out.
 - **AHCCD check**: the same correlation from Environment Canada's homogenized monthly data, as a
   check that station changes are not driving the result.
 

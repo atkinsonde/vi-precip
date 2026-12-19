@@ -44,6 +44,11 @@
     }
     return out;
   }
+  // season-year labels: "2026", or "2025–26" when the period crosses January 1 (years are labelled
+  // by the end date's year; charts keep that number on the axis and show the full label on hover)
+  const yl = (y) => ((M.season_labels || {})[y] || String(y));
+  const yearAxis = () => (M.crosses_year ? { title: { text: "season (labelled by the year it ends)" } } : {});
+  const dayFrom = (start, i) => { const d = new Date(start + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + i); return d.toISOString().slice(0, 10); };
   const dayDate = (i) => { const d = new Date((window.VIP.meta || {}).window_start + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + i); return d.toISOString().slice(0, 10); };
   const fin = (x) => x !== null && x !== undefined && Number.isFinite(x);
   const fmt = (x, d = 0) => (fin(x) ? x.toFixed(d) : "–");
@@ -177,7 +182,7 @@
 
   // ------------------------------------------------------------ -- header
   const B = M.baseline || [2000, 2025];
-  $("vintage").textContent = `${M.window_label || ""}, ${M.target_year || ""} · reference period ${B[0]}–${B[1]} · data through ${M.end_date || "?"}` +
+  $("vintage").textContent = `${M.period_label_years || ""} · reference period ${B[0]}–${B[1]} · data through ${M.end_date || "?"}` +
     (M.vintage && M.vintage.built ? ` · downloaded ${M.vintage.built.slice(0, 16).replace("T", " ")}` : "");
   // fill date/year placeholders in index.html (<span data-meta="key">) from meta.js
   const metaText = { ...M, baseline_label: `${B[0]}–${B[1]}`, baseline_start: String(B[0]) };
@@ -191,28 +196,30 @@
     return fin(p) && p > 0 ? Math.max(-2, Math.min(2, Math.log2(p / 100))) : null;
   }
   function renderSummary() {
+    cumModeControls();
     const h = M.headline || {};
     const tiles = [];
     const hp = h.precip, ht = h.temp, hw = h.water, he = h.enso;
     const nst = (n, what, set) => `<button type="button" class="linkbtn" data-set="${set}">${n} ${what} · map ›</button>`;
+    const FL = M.has_focus ? M.focus_label : M.window_label;  // temperature and river tiles use the focus if set
     if (hp) {
-      tiles.push({ f: "p", k: `Precipitation, ${M.oct_label}`, v: fmt(hp.oct_pct_median) + '%<span class="u"> of typical</span>',
-        s: `Median across stations. ${hp.oct_top3} of ${hp.n} stations had one of their 3 driest since ${B[0]}.`, foot: nst(hp.n, "stations", "precip") });
       const r = hp.window_rank_median;
       tiles.push({ f: "p", k: `Precipitation, ${M.window_label}`, v: fmt(hp.window_pct_median) + '%<span class="u"> of typical</span>',
         s: (fin(r) ? `Half the stations had their ${r <= 1.01 ? "driest" : ord(r) + "-driest or drier"} period of ${hp.n_years} years; ${hp.window_top3} of ${hp.n} were among their 3 driest.` : "") +
           (fin(hp.window_rp_median) ? (hp.window_rp_median > 100 ? " Rarer than 1-in-100 years by a fitted distribution." : ` Roughly a 1-in-${fmt(hp.window_rp_median)}-year event.`) : ""),
         foot: nst(hp.n, "stations", "precip") });
+      if (M.has_focus) tiles.push({ f: "p", k: `Precipitation, ${M.focus_label}`, v: fmt(hp.focus_pct_median) + '%<span class="u"> of typical</span>',
+        s: `Highlighted sub-period; median across stations. ${hp.focus_top3} of ${hp.n} stations had one of their 3 driest since ${B[0]}.`, foot: nst(hp.n, "stations", "precip") });
       if (fin(hp.wet_days)) tiles.push({ f: "p", k: `Wet days (≥ ${thr0} mm), ${M.window_label}`, v: fmt(hp.wet_days) + '<span class="u"> days</span>',
         s: `Typically ${fmt(hp.wet_days_typical)} days (station median, reference period).`, foot: nst(hp.n, "stations", "precip") });
     }
     if (ht) {
-      const above = ht.tmax_oct_above_median;
-      tiles.push({ f: "t", k: `Daytime highs, ${M.oct_label}`, v: sgn(ht.tmax_oct_anom) + " °C",
+      const above = ht.tmax_above_median;
+      tiles.push({ f: "t", k: `Daytime highs, ${FL}`, v: sgn(ht.tmax_anom) + " °C",
         s: `Against the reference-period average (station median). ` + (fin(above) ? (above === ht.n ? `Above the reference-period median at all ${ht.n} stations.` : `Above the reference-period median at ${above} of ${ht.n} stations.`) : "") +
-          (fin(ht.tmin_oct_anom) ? ` Nights: ${sgn(ht.tmin_oct_anom)} °C.` : ""), foot: nst(ht.n, "stations", "temp") });
+          (fin(ht.tmin_anom) ? ` Nights: ${sgn(ht.tmin_anom)} °C.` : ""), foot: nst(ht.n, "stations", "temp") });
     }
-    if (hw) tiles.push({ f: "w", k: `River flow, ${M.oct_label}`, v: fmt(hw.flow_pct_median) + '%<span class="u"> of typical</span>',
+    if (hw) tiles.push({ f: "w", k: `River flow, ${FL}`, v: fmt(hw.flow_pct_median) + '%<span class="u"> of typical</span>',
       s: `Median gauge; typical = median since ${hw.baseline_start}. ${hw.n_lowest} lowest and ${hw.n_top3 - hw.n_lowest} 2nd–3rd lowest since ${hw.baseline_start}.`, foot: nst(hw.n, "gauges", "water") });
     if (he && he.index) {
       const st = he.state;
@@ -227,16 +234,19 @@
       `<div class="v">${t.v}</div>${t.v2 ? `<div class="v2">${esc(t.v2)}</div>` : ""}<div class="s">${esc(t.s)}</div><div class="foot">${t.foot || ""}</div></div>`).join("");
     $("sum-tiles").querySelectorAll("button[data-set]").forEach((b) => (b.onclick = () => openStations(b.dataset.set)));
     if (hp) {
-      $("sum-lead").innerHTML = `Over ${M.focus_label_long || M.oct_label}, ${M.target_year}, the ${hp.n} weather stations across ${esc(M.domain_desc)} received about <b>${fmt(hp.oct_pct_median)}% of their typical precipitation</b>` +
-        (fin(hp.oct_pct_median_vi) ? ` (Vancouver Island stations: ${fmt(hp.oct_pct_median_vi)}%)` : "") +
-        `. ` + (fin(hp.sep_pct_median) ? (hp.sep_pct_median >= 85 ? `September was close to typical (${fmt(hp.sep_pct_median)}%), so the dryness is mainly a ${M.oct_label} story. ` : `September was also drier than typical (${fmt(hp.sep_pct_median)}%). `) : "") +
+      // facts only, written from the numbers (no interpretation, so it never goes stale)
+      const word = (p) => !fin(p) ? "–" : p < 85 ? "less than" : p > 115 ? "more than" : "close to";
+      $("sum-lead").innerHTML = `Over ${esc(M.period_label_years)}, the ${hp.n} weather stations across ${esc(M.domain_desc)} received ${word(hp.window_pct_median)} their typical precipitation: a median <b>${fmt(hp.window_pct_median)}%</b>` +
+        (fin(hp.window_pct_median_vi) ? ` (Vancouver Island stations: ${fmt(hp.window_pct_median_vi)}%)` : "") + ". " +
+        (M.has_focus && fin(hp.focus_pct_median) ? `In the highlighted ${esc(M.focus_label)}, the median was <b>${fmt(hp.focus_pct_median)}%</b>. ` : "") +
         `<span class="note">“Typical” = each station's median for the same dates over the reference period ${B[0]}–${B[1]}. ` +
         `<button type="button" class="linkbtn" data-set="precip">Stations and regions ›</button></span>`;
       $("sum-lead").querySelector("button").onclick = () => openStations("precip");
     } else $("sum-lead").textContent = "Precipitation results are not available in this build.";
     // map
     if (P) {
-      const u = unitRows(), pct = pv("total_oct", thr0, "pct_of_median"), rk = pv("total_oct", thr0, "rank_dry"), n = pv("total_oct", thr0, "n_years"), val = pv("total_oct", thr0, "value");
+      const mk = M.has_focus ? "total_focus" : "total_window";  // the map shows the focus if one is set
+      const u = unitRows(), pct = pv(mk, thr0, "pct_of_median"), rk = pv(mk, thr0, "rank_dry"), n = pv(mk, thr0, "n_years"), val = pv(mk, thr0, "value");
       const keep = u.filter((r) => fin(pct[r.i]));
       const bm = M.basemaps && M.basemaps.precip;
       const tr = basemapTraces(bm);
@@ -247,7 +257,7 @@
         customdata: keep.map((r) => [r.name, fmt(pct[r.i]), rankText(rk[r.i], n[r.i], "driest"), fmt(val[r.i]), r.id]),
         hovertemplate: "<b>%{customdata[0]}</b><br>%{customdata[1]}% of the reference-period median (%{customdata[3]} mm)<br>%{customdata[2]} since " + B[0] + "<extra></extra>",
       });
-      $("sum-map-title").textContent = `Precipitation, ${M.oct_label}, ${M.target_year}: % of typical (reference-period median)`;
+      $("sum-map-title").textContent = `Precipitation, ${M.has_focus ? M.focus_label : M.window_label}, ${M.target_label}: % of typical (reference-period median)`;
       $("sum-map-legend").innerHTML = pctLegend();
       plot("sum-map", tr, mapLayout(bm, keep.map((r) => r.lon), keep.map((r) => r.lat)));
       if ($("sum-map").removeAllListeners) $("sum-map").removeAllListeners("plotly_click");
@@ -336,12 +346,40 @@
     return labs.map((l, i) => `<span><span class="sw" style="background:${c[i]}"></span>${l}</span>`).join("");
   }
 
+  // Accumulation chart (option B). With a season start before the period start, the curve runs from
+  // the season start with the period shaded ("season" mode), or can be switched to accumulate from the
+  // period start ("period" mode). A highlighted focus sub-period is shaded in both.
+  let CUM_MODE = "season";
+  const hasContext = (q) => q && q.season && q.period_offset > 0;
+  function cumModeControls() {
+    document.querySelectorAll(".cum-mode").forEach((sel) => {
+      sel.innerHTML = `<option value="season">${esc(M.season_start_label)} (season start)</option><option value="period">${esc(M.window_start_label)} (period start)</option>`;
+      sel.value = CUM_MODE;
+      sel.onchange = () => {
+        CUM_MODE = sel.value;
+        document.querySelectorAll(".cum-mode").forEach((o) => (o.value = CUM_MODE));
+        cumChart("sum-cum", $("sum-st").value, "sum-cum-note");
+        if ($("s-st") && $("s-st").value) cumChart("s-cum", $("s-st").value);
+      };
+    });
+  }
+  function shadeShapes(x, spans, c) {
+    // spans: [[i0, i1, kind]] in day offsets of x; kind "period" (light) or "focus" (darker)
+    return spans.filter((sp) => sp[1] >= 0 && sp[0] < x.length).map(([i0, i1, kind]) => ({
+      type: "rect", xref: "x", yref: "paper", x0: x[Math.max(0, i0)], x1: x[Math.min(x.length - 1, i1)], y0: 0, y1: 1,
+      fillcolor: kind === "focus" ? c.band : c.band2, line: { width: 0 }, layer: "below" }));
+  }
   async function cumChart(div, uid, noteId) {
     const s = await loadStation(uid);
     const c = C();
-    if (!s || !s.cumulative || !s.cumulative.p50) { $(div).innerHTML = '<div class="empty">No daily series for this station.</div>'; return; }
-    const q = s.cumulative, n = q.ndays;
-    const x = Array.from({ length: n }, (_, i) => dayDate(i));
+    const Q = s && s.cumulative;
+    const mode = hasContext(Q) && CUM_MODE === "season" ? "season" : "period";
+    const q = Q && Q[mode];
+    document.querySelectorAll(".cum-mode-wrap").forEach((w) => (w.style.display = hasContext(Q) ? "" : "none"));
+    if (!q || !q.p50) { $(div).innerHTML = '<div class="empty">No daily series for this station.</div>'; return; }
+    const off = mode === "season" ? 0 : Q.period_offset;  // day offset of this chart's first day from Q.start
+    const n = q.p50.length;
+    const x = Array.from({ length: n }, (_, i) => dayFrom(Q.start, i + off));
     const tr = [
       { x, y: q.max, mode: "lines", line: { width: 0 }, hoverinfo: "skip", showlegend: false },
       { x, y: q.min, mode: "lines", fill: "tonexty", fillcolor: c.band2, line: { width: 0 }, hoverinfo: "skip", name: "driest to wettest year" },
@@ -349,14 +387,21 @@
       { x, y: q.p10, mode: "lines", fill: "tonexty", fillcolor: c.band, line: { width: 0 }, name: "middle 80% of years", hoverinfo: "skip" },
       { x, y: q.p50, mode: "lines", line: { width: 1.5, color: c.ink2, dash: "dash" }, name: "median", hovertemplate: "median %{y:.0f} mm<extra></extra>" },
     ];
-    if (q.target) tr.push({ x: x.slice(0, q.target.length), y: q.target, mode: "lines", line: { width: 2.6, color: c.target }, name: String(M.target_year), hovertemplate: M.target_year + ": %{y:.0f} mm<extra></extra>" });
-    const lay = baseLayout({ hovermode: "x unified", yaxis: Object.assign(baseLayout().yaxis, { title: { text: "mm since " + (M.window_start_label || "Sep 1") }, rangemode: "tozero" }),
-      xaxis: Object.assign(baseLayout().xaxis, { tickformat: "%b %-d", tickvals: dateTicks(x) }), showlegend: true, legend: { orientation: "h", y: 1.08, x: 0, font: { size: 11 } } });
+    if (q.target) tr.push({ x: x.slice(0, q.target.length), y: q.target, mode: "lines", line: { width: 2.6, color: c.target }, name: M.target_label, hovertemplate: M.target_label + ": %{y:.0f} mm<extra></extra>" });
+    const startLab = mode === "season" ? M.season_start_label : M.window_start_label;
+    const spans = [];
+    if (mode === "season") spans.push([Q.period_offset, n - 1, "period"]);
+    if (Q.focus) spans.push([Q.focus[0] - off, Q.focus[1] - off, "focus"]);
+    const lay = baseLayout({ hovermode: "x unified", yaxis: Object.assign(baseLayout().yaxis, { title: { text: "mm since " + startLab }, rangemode: "tozero" }),
+      xaxis: Object.assign(baseLayout().xaxis, { tickformat: "%b %-d", tickvals: dateTicks(x) }), showlegend: true, legend: { orientation: "h", y: 1.08, x: 0, font: { size: 11 } },
+      shapes: shadeShapes(x, spans, c) });
     const last = q.target ? q.target[q.target.length - 1] : null, med = q.p50[n - 1];
     lay.annotations = [];
     if (fin(last)) lay.annotations.push({ x: x[q.target.length - 1], y: last, text: `${fmt(last)} mm (${fmt(100 * last / med)}% of median)`, showarrow: false, xanchor: "right", yanchor: "bottom", font: { color: c.target, size: 12 } });
     plot(div, tr, lay);
-    if (noteId) $(noteId).textContent = `Grey: range and middle 80% of ${q.n_years} reference years (${B[0]}–${B[1]}); dashed: median.` + (q.target_missing ? ` ${q.target_missing} day(s) missing this year.` : "");
+    document.querySelectorAll(`[data-cum-title="${div}"]`).forEach((el) => (el.textContent = startLab));
+    const shadeTxt = (mode === "season" ? ` Light shading: the period ${M.window_label}.` : "") + (Q.focus ? ` Darker shading: ${M.focus_label}.` : "");
+    if (noteId) $(noteId).textContent = `Grey bands: range and middle 80% of ${q.n_years} reference years (${B[0]}–${B[1]}); dashed: median.${shadeTxt}` + (q.target_missing ? ` ${q.target_missing} day(s) missing this year.` : "");
   }
 
   // ------------------------------------------------------------ -- MAPS
@@ -373,13 +418,14 @@
   function mapMetricOptions() {
     const v = $("m-var").value;
     if (v === "precip") {
-      fillSelect($("m-metric"), P.metrics.map((m) => [m.key, m.label]), "total_oct");
+      fillSelect($("m-metric"), P.metrics.map((m) => [m.key, m.label]), "total_focus");
       fillSelect($("m-stat"), [["pct", "% of reference-period median"], ["rank", "Rank (driest = 1)"], ["spi", "SPI"], ["diff", "Difference from reference median"], ["value", "Value"]]);
       $("m-thr-wrap").style.display = "";
     } else {
       const opts = [];
-      for (const k of ["tmax", "tmin", "dtr"]) for (const [p, pl] of [["oct", M.oct_label], ["window", M.window_label], ["sep", "September"]]) opts.push([k + "|" + p, `${T.vars[k]}, ${pl}`]);
-      fillSelect($("m-metric"), opts, "tmax|oct");
+      const pers = [["window", M.window_label]].concat(M.has_focus ? [["focus", M.focus_label]] : []);
+      for (const k of ["tmax", "tmin", "dtr"]) for (const [p, pl] of pers) opts.push([k + "|" + p, `${T.vars[k]}, ${pl}`]);
+      fillSelect($("m-metric"), opts, M.has_focus ? "tmax|focus" : "tmax|window");
       fillSelect($("m-stat"), [["anom", "Anomaly (°C)"], ["rank", "Rank (warmest = 1)"], ["z", "Standardised anomaly"]]);
       $("m-thr-wrap").style.display = "none";
     }
@@ -446,11 +492,11 @@
     // table
     const cols = v === "precip" ? [
       { t: "Station", k: "name" }, { t: "Region", k: "region" },
-      { t: `${M.target_year}`, k: "val", n: 1, f: (r) => fmt(r.val, 1) }, { t: "Ref. median", k: "med", n: 1, f: (r) => fmt(r.med, 1) },
+      { t: `${M.target_label}`, k: "val", n: 1, f: (r) => fmt(r.val, 1) }, { t: "Ref. median", k: "med", n: 1, f: (r) => fmt(r.med, 1) },
       { t: "% of ref. median", k: "pct", n: 1, f: (r) => fmt(r.pct) }, { t: "Rank (driest = 1)", k: "rank", n: 1, f: (r) => rankText(r.rank, r.n, "driest") },
       { t: "SPI", k: "spi", n: 1, f: (r) => sgn(r.spi, 2) }, { t: "Return period (yr)", k: "rp", n: 1, f: (r) => !fin(r.rp) ? "–" : r.rp > 10 * (r.n || 27) ? "> " + 10 * (r.n || 27) + " (beyond data)" : fmt(r.rp, 1) },
     ] : [
-      { t: "Station", k: "name" }, { t: "Region", k: "region" }, { t: `${M.target_year} (°C)`, k: "val", n: 1, f: (r) => fmt(r.val, 1) },
+      { t: "Station", k: "name" }, { t: "Region", k: "region" }, { t: `${M.target_label} (°C)`, k: "val", n: 1, f: (r) => fmt(r.val, 1) },
       { t: "Ref. mean", k: "med", n: 1, f: (r) => fmt(r.med, 1) }, { t: "Anomaly", k: "anom", n: 1, f: (r) => sgn(r.anom) },
       { t: "Rank (warmest = 1)", k: "rank", n: 1, f: (r) => rankText(r.rank, r.n, "warmest") },
     ];
@@ -459,15 +505,17 @@
 
   // ------------------------------------------------------------ -- STATIONS
   function initStations() {
+    cumModeControls();
     if (!P) { $("tab-stations").innerHTML = '<div class="empty">No station data in this build.</div>'; return; }
     const u = unitRows();
     const byReg = {};
     for (const r of u) (byReg[r.region] = byReg[r.region] || []).push(r);
     $("s-st").innerHTML = Object.keys(byReg).map((g) => `<optgroup label="${esc(g)}">` + byReg[g].map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join("") + "</optgroup>").join("");
     // [key, label, y-axis unit]
-    const series = [["total_window", M.window_label + " total", "mm"], ["total_oct", M.oct_label + " total", "mm"], ["total_sep", "September total", "mm"],
-      ["driest30_mm", "Driest 30 days (lowest 30-day total)", "mm"], ["n_wet_scaled", "Wet days", "days"],
-      ["sdii", "Wet-day intensity (average per wet day)", "mm per wet day"], ["spell_max_win", "Longest dry spell", "days"]];
+    const series = [["total_window", M.window_label + " total", "mm"]]
+      .concat(M.has_focus ? [["total_focus", M.focus_label + " total", "mm"]] : [])
+      .concat([["driest30_mm", "Driest 30 days (lowest 30-day total)", "mm"], ["n_wet_scaled", "Wet days", "days"],
+        ["sdii", "Wet-day intensity (average per wet day)", "mm per wet day"], ["spell_max_win", "Longest dry spell", "days"]]);
     S_UNIT = Object.fromEntries(series.map((x) => [x[0], x[2]]));
     fillSelect($("s-metric"), series.map((x) => [x[0], x[1]]));
     fillSelect($("s-thr"), thrs.map((t) => [t, t + " mm"]));
@@ -494,35 +542,40 @@
       const base = y.map((yy, i) => (yy >= B[0] && yy <= B[1] ? v[i] : null));
       const med = median(base);
       const dates = m.startsWith("driest") ? ser[m.replace("_mm", "_dates")] : null;
-      plot("s-series", [{ type: "bar", x: y, y: v, marker: { color: y.map((yy) => (yy === M.target_year ? c.target : c.axis)) },
-        customdata: dates || y.map(() => ""), hovertemplate: dates ? "%{x}: %{y:.1f} (%{customdata})<extra></extra>" : "%{x}: %{y:.1f}<extra></extra>" }],
+      plot("s-series", [{ type: "bar", x: y, y: v, marker: { color: y.map((yy) => (yy === M.target_year ? c.target : c.axis)) }, text: y.map(yl), textposition: "none",
+        customdata: dates || y.map(() => ""), hovertemplate: dates ? "%{text}: %{y:.1f} (%{customdata})<extra></extra>" : "%{text}: %{y:.1f}<extra></extra>" }],
         baseLayout({ shapes: [{ type: "line", xref: "paper", x0: 0, x1: 1, y0: med, y1: med, line: { color: c.ink2, width: 1.2, dash: "dash" } }],
           annotations: [{ xref: "paper", x: 1, y: med, text: "median", showarrow: false, xanchor: "right", yanchor: "bottom", font: { size: 11, color: c.ink2 } }],
+          xaxis: Object.assign(baseLayout().xaxis, yearAxis()),
           yaxis: Object.assign(baseLayout().yaxis, { rangemode: "tozero", title: { text: S_UNIT[m] || "" } }) }));
       $("s-series-title").textContent = $("s-metric").selectedOptions[0].text + ", year by year";
     }
     const q = s.cumulative;
     if (q && q.daily) {
-      const x = q.daily.map((_, i) => dayDate(i));
+      // the whole span from the season start; the period (and focus) shaded as on the accumulation chart
+      const x = q.daily.map((_, i) => dayFrom(q.start, i));
       const acc = q.daily_status.map((st) => st === "accumulated" || st === "uncertain");
+      const spans = (q.period_offset > 0 ? [[q.period_offset, x.length - 1, "period"]] : []).concat(q.focus ? [[q.focus[0], q.focus[1], "focus"]] : []);
       plot("s-daily", [{ type: "bar", x, y: q.daily, marker: { color: acc.map((a) => (a ? c.muted : c.accent)) }, hovertemplate: "%{x|%b %-d}: %{y:.1f} mm<extra></extra>" }],
-        baseLayout({ xaxis: Object.assign(baseLayout().xaxis, { tickformat: "%b %-d", tickvals: dateTicks(x) }), yaxis: Object.assign(baseLayout().yaxis, { title: { text: "mm" } }) }));
+        baseLayout({ xaxis: Object.assign(baseLayout().xaxis, { tickformat: "%b %-d", tickvals: dateTicks(x) }), yaxis: Object.assign(baseLayout().yaxis, { title: { text: "mm" } }),
+          shapes: shadeShapes(x, spans, c) }));
     } else $("s-daily").innerHTML = '<div class="empty">–</div>';
     $("s-temp-note").textContent = "";
-    if (s.temp && s.temp.oct) {
-      const t = s.temp.oct;
-      plot("s-temp", [{ x: t.years, y: t.tmax, mode: "lines+markers", line: { color: c.target, width: 2 }, marker: { size: 6 }, name: "Tmax", hovertemplate: "%{x}: %{y:.1f} °C<extra>Tmax</extra>" },
-        { x: t.years, y: t.tmin, mode: "lines+markers", line: { color: c.accent, width: 2 }, marker: { size: 6 }, name: "Tmin", hovertemplate: "%{x}: %{y:.1f} °C<extra>Tmin</extra>" }],
-        baseLayout({ showlegend: true, legend: { orientation: "h", y: 1.12 }, yaxis: Object.assign(baseLayout().yaxis, { title: { text: `°C, ${M.oct_label}` } }) }));
+    const tp = M.has_focus ? "focus" : "window", tpl = M.has_focus ? M.focus_label : M.window_label;
+    if (s.temp && s.temp[tp]) {
+      const t = s.temp[tp];
+      plot("s-temp", [{ x: t.years, y: t.tmax, mode: "lines+markers", line: { color: c.target, width: 2 }, marker: { size: 6 }, name: "Tmax", text: t.years.map(yl), hovertemplate: "%{text}: %{y:.1f} °C<extra>Tmax</extra>" },
+        { x: t.years, y: t.tmin, mode: "lines+markers", line: { color: c.accent, width: 2 }, marker: { size: 6 }, name: "Tmin", text: t.years.map(yl), hovertemplate: "%{text}: %{y:.1f} °C<extra>Tmin</extra>" }],
+        baseLayout({ showlegend: true, legend: { orientation: "h", y: 1.12 }, yaxis: Object.assign(baseLayout().yaxis, { title: { text: `°C, ${tpl}` } }) }));
     } else if (s.temp_members && s.temp_members.length) {
       // joined precipitation record whose temperature is not joined: one segment per station ID, not connected
       const tr = [];
       s.temp_members.forEach((m, k) => {
-        const t = m.oct, dash = k % 2 ? "dot" : "solid";
-        tr.push({ x: t.years, y: t.tmax, mode: "lines+markers", line: { color: c.target, width: 2, dash }, marker: { size: 6, symbol: k % 2 ? "square" : "circle" }, name: "Tmax " + m.id, hovertemplate: "%{x}: %{y:.1f} °C<extra>Tmax " + esc(m.id) + "</extra>" });
-        tr.push({ x: t.years, y: t.tmin, mode: "lines+markers", line: { color: c.accent, width: 2, dash }, marker: { size: 6, symbol: k % 2 ? "square" : "circle" }, name: "Tmin " + m.id, hovertemplate: "%{x}: %{y:.1f} °C<extra>Tmin " + esc(m.id) + "</extra>" });
+        const t = m[tp], dash = k % 2 ? "dot" : "solid";
+        tr.push({ x: t.years, y: t.tmax, mode: "lines+markers", line: { color: c.target, width: 2, dash }, marker: { size: 6, symbol: k % 2 ? "square" : "circle" }, name: "Tmax " + m.id, text: t.years.map(yl), hovertemplate: "%{text}: %{y:.1f} °C<extra>Tmax " + esc(m.id) + "</extra>" });
+        tr.push({ x: t.years, y: t.tmin, mode: "lines+markers", line: { color: c.accent, width: 2, dash }, marker: { size: 6, symbol: k % 2 ? "square" : "circle" }, name: "Tmin " + m.id, text: t.years.map(yl), hovertemplate: "%{text}: %{y:.1f} °C<extra>Tmin " + esc(m.id) + "</extra>" });
       });
-      plot("s-temp", tr, baseLayout({ showlegend: true, legend: { orientation: "h", y: 1.18, font: { size: 10.5 } }, yaxis: Object.assign(baseLayout().yaxis, { title: { text: `°C, ${M.oct_label}` } }),
+      plot("s-temp", tr, baseLayout({ showlegend: true, legend: { orientation: "h", y: 1.18, font: { size: 10.5 } }, yaxis: Object.assign(baseLayout().yaxis, { title: { text: `°C, ${tpl}` } }),
         margin: { l: 52, r: 14, t: 30, b: 40 } }));
       $("s-temp-note").textContent = "Shown separately for each station ID: the instrument change at the ID switch shifted temperatures, so these records are not joined for temperature (they are for precipitation).";
     } else $("s-temp").innerHTML = '<div class="empty">No temperature series for this station (fewer than the required complete years).</div>';
@@ -531,7 +584,7 @@
       const g = P.values[mi.key + "|" + thr]; const i = u.i;
       return g ? { label: mi.label, unit: mi.unit, val: g.value[i], med: g.baseline_median[i], pct: g.pct_of_median[i], rank: g.rank_dry[i], n: g.n_years[i], dry: mi.dry } : null;
     }).filter((r) => r && fin(r.val));
-    table($("s-table"), [{ t: "Measure", k: "label" }, { t: `${M.target_year}`, k: "val", n: 1, f: (r) => fmt(r.val, 1) + " " + esc(r.unit) },
+    table($("s-table"), [{ t: "Measure", k: "label" }, { t: `${M.target_label}`, k: "val", n: 1, f: (r) => fmt(r.val, 1) + " " + esc(r.unit) },
       { t: "Ref. median", k: "med", n: 1, f: (r) => fmt(r.med, 1) }, { t: "% of ref. median", k: "pct", n: 1, f: (r) => fmt(r.pct) },
       { t: "Rank (driest end = 1)", k: "rank", n: 1, f: (r) => rankText(r.rank, r.n, "driest") }], rows);
   }
@@ -540,7 +593,7 @@
   const WCOL = ["#8f2a2a", "#e34948", "#f6a8a2", "#f0efec", "#6da7ec"];
   function initWater() {
     if (!W) { $("tab-water").innerHTML = '<div class="empty">No river or lake data in this build.</div>'; return; }
-    fillSelect($("w-per"), [["oct", M.oct_label], ["sepoct", M.window_label], ["last7", "Last 7 days"]]);
+    fillSelect($("w-per"), (M.has_focus ? [["focus", M.focus_label]] : []).concat([["window", M.window_label], ["last7", "Last 7 days"]]));
     fillSelect($("w-base"), [["base", String(W.baseline_start)], ["rec", "start of record"]]);
     ["w-per", "w-base", "w-reg"].forEach((id) => ($(id).onchange = renderWater));
   }
@@ -549,7 +602,7 @@
     const R = W.rows, per = $("w-per").value, base = $("w-base").value, inclReg = $("w-reg").checked;
     const rows = R.station.map((id, i) => ({ id, i, name: R.short[i], lon: R.lon[i], lat: R.lat[i], param: R.param[i], reg: R.regulated[i], regtxt: R.regulation[i],
       rank: R[`${per}_rank_${base}`][i], n: R[`${per}_n_${base}`][i], pct: R[`${per}_pct_median_base`][i], diff: R[`${per}_diff_median_base`][i],
-      val: R[`${per}_value`][i], lower: R[`${per}_last_lower_year`][i], first: R.first_year[i], prov: R.oct_provisional_days[i] }))
+      val: R[`${per}_value`][i], lower: R[`${per}_last_lower_year`][i], first: R.first_year[i], prov: R.focus_provisional_days[i] }))
       .filter((r) => fin(r.rank) && (inclReg || !r.reg));
     rows.forEach((r) => (r.cat = wcat(r.rank, r.n)));
     const sinceTxt = base === "base" ? `since ${W.baseline_start}` : "in the full record";
@@ -579,7 +632,7 @@
       { t: "Level vs typical (m)", k: "diff", n: 1, f: (r) => (r.param === "level" ? sgn(r.diff, 2) : "–") }, { t: "Last lower year", k: "lower", n: 1, f: (r) => r.lower || "–" },
       { t: "Record since", k: "first", n: 1 }, { t: "Regulation", k: "regtxt" }, { t: "Provisional days", k: "prov", n: 1 }], sorted);
     const h = (M.headline || {}).water;
-    if (h) $("w-lead").innerHTML = `Of ${h.n} river and lake gauges on south and central Vancouver Island, <b>${h.n_lowest}</b> had their lowest ${M.oct_label} since ${h.baseline_start}, ` +
+    if (h) $("w-lead").innerHTML = `Of ${h.n} river and lake gauges on south and central Vancouver Island, <b>${h.n_lowest}</b> had their lowest ${M.focus_label} since ${h.baseline_start}, ` +
       `<b>${h.n_top3 - h.n_lowest}</b> their 2nd or 3rd lowest, and in all <b>${h.n_low_quarter}</b> were in the lowest quarter of years. The median river carried ${fmt(h.flow_pct_median)}% of its typical flow (median since ${h.baseline_start}).`;
     const pngs = (M.figures || []).filter((f) => f.startsWith("water_ranks"));
     $("w-fig").innerHTML = pngs.length ? "Print-ready map: " + pngs.map((f) => `<a href="figures/${esc(f)}">${esc(f)}</a>`).join(", ") : "";
@@ -588,7 +641,7 @@
   // ------------------------------------------------------------ -- COHERENCE
   function initCoherence() {
     if (!P) return;
-    fillSelect($("c-metric"), [["total_oct", M.oct_label + " total"], ["total_window", M.window_label + " total"], ["total_sep", "September total"], ["driest30_mm", "Driest 30 days"], ["n_wet_scaled", "Wet days"], ["sdii", "Wet-day intensity"]]);
+    fillSelect($("c-metric"), (M.has_focus ? [["total_focus", M.focus_label + " total"]] : []).concat([["total_window", M.window_label + " total"]]).concat([["driest30_mm", "Driest 30 days"], ["n_wet_scaled", "Wet days"], ["sdii", "Wet-day intensity"]]));
     fillSelect($("c-thr"), thrs.map((t) => [t, t + " mm"]));
     ["c-metric", "c-thr"].forEach((id) => ($(id).onchange = renderCoherence));
   }
@@ -666,9 +719,12 @@
   function renderPrimary() {
     const pr = E.summary.primary, sp = pr.spec, ti = E.summary.target_index;
     const line = (rec, r) => !r ? "" : `<div><b>${esc(REC_LAB[rec])}</b>: ρ = <b>${sgn(r.rho, 2)}</b> (90% interval ${sgn(r.rho_lo, 2)} to ${sgn(r.rho_hi, 2)}), one-sided p = <b>${fmt(r.p_one_sided, 3)}</b>, n = ${r.n} years (${r.year_first}–${r.year_last}). Without detrending: ρ = ${sgn(r.rho_not_detrended, 2)}.</div>`;
-    $("e-primary").innerHTML = `<h3 style="margin-top:0">Pre-registered test</h3><p class="note">${esc(REG_LAB[sp.primary_region] || sp.primary_region)} ${esc(E.metric_labels[sp.primary_metric] || sp.primary_metric)} against ${esc(E.index_labels[sp.primary_index])} (${sp.primary_season}); hypothesis ${esc(sp.direction)}; linear trends removed; permutation p-value.</p>` +
+    const pre = sp.preregistered !== false;
+    $("e-primary").innerHTML = `<h3 style="margin-top:0">${pre ? "Pre-registered test" : "Main test (exploratory for this period)"}</h3>` +
+      (pre ? "" : `<p class="note"><b>Exploratory:</b> the test was fixed in advance for a September 1 start and Jul–Sep Niño 3.4. For this period the index season follows the period (${esc(sp.primary_season)}), so treat the result as exploratory.</p>`) +
+      `<p class="note">${esc(REG_LAB[sp.primary_region] || sp.primary_region)} ${esc(E.metric_labels[sp.primary_metric] || sp.primary_metric)} against ${esc(E.index_labels[sp.primary_index])} (${sp.primary_season}); hypothesis ${esc(sp.direction)}; linear trends removed; permutation p-value.</p>` +
       line("short", pr.short) + line("long", pr.long) +
-      `<p class="note" style="margin-bottom:0">${M.target_year}: ${esc(E.index_labels[ti.name] || ti.name)} ${ti.season} = ${sgn(ti.value, 2)} °C (${esc(ti.class)}).</p>`;
+      `<p class="note" style="margin-bottom:0">${M.target_label}: ${esc(E.index_labels[ti.name] || ti.name)} ${ti.season} = ${sgn(ti.value, 2)} °C (${esc(ti.class)}).</p>`;
   }
   function ols1(x, y) {
     const n = x.length, mx = x.reduce((a, b) => a + b, 0) / n, my = y.reduce((a, b) => a + b, 0) / n;
@@ -693,11 +749,11 @@
         tr.unshift({ x: xx.concat(xx.slice().reverse()), y: xx.map((x, k) => f.a + f.b * x + half[k]).concat(xx.slice().reverse().map((x, k) => f.a + f.b * x - half[29 - k])), fill: "toself", fillcolor: c.band2, line: { width: 0 }, hoverinfo: "skip", mode: "lines" });
         tr.push({ x: xx, y: xx.map((x) => f.a + f.b * x), mode: "lines", line: { color: c.ink2, width: 1.5 }, hoverinfo: "skip" });
       }
-      if (cur) tr.push({ x: [cur.x], y: [cur.z], mode: "markers+text", marker: { size: 15, color: c.target, line: { width: 2, color: c.surface } }, text: [String(ty)], textposition: "top center", textfont: { color: c.target, size: 12 }, hovertemplate: ty + ": index %{x:.2f}, score %{y:.2f}<extra></extra>" });
+      if (cur) tr.push({ x: [cur.x], y: [cur.z], mode: "markers+text", marker: { size: 15, color: c.target, line: { width: 2, color: c.surface } }, text: [M.target_label], textposition: "top center", textfont: { color: c.target, size: 12 }, hovertemplate: ty + ": index %{x:.2f}, score %{y:.2f}<extra></extra>" });
       plot("e-scatter", tr, baseLayout({ xaxis: Object.assign(baseLayout().xaxis, { title: { text: `${E.index_labels[ix]} (${se})` } }), yaxis: Object.assign(baseLayout().yaxis, { title: { text: "score (− = drier / cooler / lower)" } }) }));
       $("e-sc-title").textContent = `${E.metric_labels[m] || m}: ${REG_LAB[reg] || reg}`;
       const gi = gridIdx[[rec, reg, m, ix, se].join("|")];
-      $("e-sc-note").innerHTML = gi !== undefined ? `Detrended Spearman ρ = <b>${sgn(E.grid.rho[gi], 2)}</b>, two-sided p = ${fmt(E.grid.p_two[gi], 3)}, BH q = ${fmt(E.grid.q_bh[gi], 2)}, n = ${E.grid.n[gi]}. Line: least squares on years before ${ty}, with 90% prediction band. Red: ${ty} (not used in the fit).` : "";
+      $("e-sc-note").innerHTML = gi !== undefined ? `Detrended Spearman ρ = <b>${sgn(E.grid.rho[gi], 2)}</b>, two-sided p = ${fmt(E.grid.p_two[gi], 3)}, BH q = ${fmt(E.grid.q_bh[gi], 2)}, n = ${E.grid.n[gi]}. Line: least squares on years before ${M.target_label}, with 90% prediction band. Red: ${M.target_label} (not used in the fit).` : "";
       // time series (two stacked charts, shared years; no dual axis)
       const yrs = ys.years;
       plot("e-ts-y", [{ type: "bar", x: yrs, y: ys.z, marker: { color: ys.z.map((z, i) => (yrs[i] === ty ? c.target : z < 0 ? c.div[1] : c.div[5])) }, hovertemplate: "%{x}: %{y:.2f}<extra></extra>" }],
@@ -727,7 +783,7 @@
     const coef = (r, k) => (fin(r["b_" + k]) ? `${sgn(r["b_" + k], 2)} (p ${fmt(r["p_" + k], 3)})` : "–");
     table($("e-reg"), [{ t: "Model", k: "model" }, { t: "ENSO", k: "b_enso", n: 1, f: (r) => coef(r, "enso") }, { t: "PDO⊥", k: "b_pdo_perp", n: 1, f: (r) => coef(r, "pdo_perp") },
       { t: "PNA", k: "b_pna", n: 1, f: (r) => coef(r, "pna") }, { t: "R²", k: "r2", n: 1, f: (r) => fmt(r.r2, 2) },
-      { t: `${ty} expected [90%]`, k: "target_expected", n: 1, f: (r) => fin(r.target_expected) ? `${sgn(r.target_expected, 2)} [${sgn(r.target_lo90, 1)}, ${sgn(r.target_hi90, 1)}]` : "–" },
+      { t: `${M.target_label} expected [90%]`, k: "target_expected", n: 1, f: (r) => fin(r.target_expected) ? `${sgn(r.target_expected, 2)} [${sgn(r.target_lo90, 1)}, ${sgn(r.target_hi90, 1)}]` : "–" },
       { t: "observed", k: "target_observed", n: 1, f: (r) => sgn(r.target_observed, 2) },
       { t: "1 in N (given model / none)", k: "target_rp_cond", n: 1, f: (r) => fin(r.target_rp_cond) ? `${fmt(r.target_rp_cond, 1)} / ${fmt(r.target_rp_uncond, 1)}` : "–" }], rg);
     // station map
@@ -752,8 +808,8 @@
     table($("e-analog"), [{ t: "Year", k: "year" }, { t: E.index_labels[E.summary.primary.spec.primary_index], k: "index_value", n: 1, f: (r) => sgn(r.index_value, 2) },
       { t: "Island " + M.window_label + " score (short)", k: "short_total_window_z", n: 1, f: (r) => sgn(r.short_total_window_z, 2) },
       { t: "(long)", k: "long_total_window_z", n: 1, f: (r) => sgn(r.long_total_window_z, 2) }], E.analogs);
-    table($("e-ahccd"), [{ t: "Station", k: "unit_id" }, { t: "AHCCD", k: "ahccd_name" }, { t: "km", k: "km", n: 1 }, { t: "ρ AHCCD Oct", k: "rho_ahccd_oct", n: 1, f: (r) => sgn(r.rho_ahccd_oct, 2) },
-      { t: "ρ raw " + M.oct_label, k: "rho_raw_oct1_end", n: 1, f: (r) => sgn(r.rho_raw_oct1_end, 2) }, { t: "r raw vs AHCCD", k: "corr_raw_vs_ahccd", n: 1, f: (r) => fmt(r.corr_raw_vs_ahccd, 2) },
+    table($("e-ahccd"), [{ t: "Station", k: "unit_id" }, { t: "AHCCD", k: "ahccd_name" }, { t: "km", k: "km", n: 1 }, { t: "Months", k: "months" }, { t: "ρ AHCCD", k: "rho_ahccd", n: 1, f: (r) => sgn(r.rho_ahccd, 2) },
+      { t: "ρ raw " + M.window_label, k: "rho_raw_period", n: 1, f: (r) => sgn(r.rho_raw_period, 2) }, { t: "r raw vs AHCCD", k: "corr_raw_vs_ahccd", n: 1, f: (r) => fmt(r.corr_raw_vs_ahccd, 2) },
       { t: "AHCCD to", k: "ahccd_last_year", n: 1 }], E.ahccd);
   }
 
@@ -762,7 +818,7 @@
     const s = stationSet("precip");
     if (s) stationMap("meth-regions", s);
     $("downloads").innerHTML = (M.csv || []).length ? "<ul>" + M.csv.map((f) => `<li><a href="data/csv/${esc(f)}" download>${esc(f)}</a></li>`).join("") + "</ul>" : '<p class="note">No tables.</p>';
-    const kv = [["Target period", `${M.window_label}, ${M.target_year}`], ["Reference years", `${B[0]}–${B[1]}`], ["Data source", (M.vintage && M.vintage.source) || "–"],
+    const kv = [["Period", M.period_label_years], ["Highlighted sub-period", M.has_focus ? M.focus_label : "none"], ["Accumulation charts start", M.season_start_label], ["Reference years", `${B[0]}–${B[1]}`], ["Data source", (M.vintage && M.vintage.source) || "–"],
       ["Data downloaded", (M.vintage && M.vintage.built) || "–"], ["Page built", M.built || "–"], ["Components", Object.keys(M.have || {}).filter((k) => M.have[k]).join(", ")]];
     $("buildinfo").innerHTML = kv.map((x) => `<div>${esc(x[0])}</div><div>${esc(x[1])}</div>`).join("");
   }

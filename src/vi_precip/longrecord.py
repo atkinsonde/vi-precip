@@ -115,7 +115,7 @@ def _pick(cols, *subs):
 
 
 def ahccd(cfg: Config, units: pd.DataFrame, client: ECCCClient | None = None) -> pd.DataFrame:
-    """October (and September) AHCCD monthly values at the AHCCD station nearest each long-record unit."""
+    """AHCCD monthly values at the AHCCD station nearest each long-record unit."""
     client = client or ECCCClient(cfg)
     try:
         bbox = ",".join(str(x) for x in cfg.domain["bbox"])
@@ -157,7 +157,7 @@ def ahccd(cfg: Config, units: pd.DataFrame, client: ECCCClient | None = None) ->
         rec = pd.DataFrame({"year": dates.dt.year, "month": dates.dt.month})
         for nm, c in (("precip", c_p), ("tmax", c_tx), ("tmin", c_tn)):
             rec[nm] = pd.to_numeric(df[c], errors="coerce") if c else np.nan
-        rec = rec[rec["month"].isin([9, 10])].dropna(subset=["year"])
+        rec = rec.dropna(subset=["year"])  # all months; the ENSO check picks those inside the period
         rec["unit_id"] = u["unit_id"]
         rec["ahccd_id"] = sid
         rec["ahccd_name"] = sdf.iloc[k][name_col] if name_col else ""

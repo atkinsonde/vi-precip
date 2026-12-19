@@ -100,7 +100,7 @@ def make_map(r: pd.DataFrame, out: Path, end: dt.date, S: dict, basemap=None) ->
     ty, b0 = S["target_year"], S["baseline_start"]
     C = cats(b0)
     r = r.copy()
-    r["cat"] = [category(a, b) for a, b in zip(r["oct_rank_base"], r["oct_n_base"])]
+    r["cat"] = [category(a, b) for a, b in zip(r["focus_rank_base"], r["focus_n_base"])]
     r["reg"] = ~r["regulation"].astype(str).str.startswith("natural")
     r = r.sort_values("lat", ascending=False).reset_index(drop=True)
     r["num"] = np.arange(1, len(r) + 1)
@@ -205,7 +205,7 @@ def make_map(r: pd.DataFrame, out: Path, end: dt.date, S: dict, basemap=None) ->
         kax.text(col + 0.02, row, str(s["num"]), ha="center", va="center", fontsize=5.0, color=tc, fontweight="bold")
         name = short_name(s["name"])
         kax.text(col + 0.06, row, name, ha="left", va="center", fontsize=6.9, color=INK)
-        kax.text(col + 0.96, row, rank_words(s["oct_rank_base"], s["oct_n_base"]), ha="right", va="center",
+        kax.text(col + 0.96, row, rank_words(s["focus_rank_base"], s["focus_n_base"]), ha="right", va="center",
                  fontsize=6.9, color=INK, fontweight="bold" if s["cat"] <= 1 else "normal")
     kax.text(0.06, -0.85, "Station", fontsize=6.6, color=INK2, ha="left", va="center")
     kax.text(0.96, -0.85, f"{S.get('focus_label', f'Oct 1–{end.day}')} rank since {b0}", fontsize=6.6, color=INK2, ha="right", va="center")
@@ -234,6 +234,6 @@ def make_map(r: pd.DataFrame, out: Path, end: dt.date, S: dict, basemap=None) ->
         fig.savefig(p, dpi=300 if ext == "png" else None)
         paths[ext] = p
     plt.close(fig)
-    r[["num", "station", "name", "param", "regulation", "cat", "oct_rank_base", "oct_n_base"]].to_csv(
+    r[["num", "station", "name", "param", "regulation", "cat", "focus_rank_base", "focus_n_base"]].to_csv(
         out / f"water_map_key_{ty}.csv", index=False)
     return paths

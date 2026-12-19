@@ -6,7 +6,7 @@ A map for making changes. Paths are relative to the project folder.
 
 | What | Where |
 |---|---|
-| Dates: end date, focus-period start, reference years | `config/config.yaml` → `analysis` (`end_date`, `focus_start`, `baseline`) |
+| Dates: period, highlighted sub-period, season start, reference years | `config/config.yaml` → `analysis` (`start_date`, `end_date`, `focus_start`, `focus_end`, `season_start`, `baseline`); one-run switches `--start-date` etc. (`cli.apply_dates`) |
 | Wet-day thresholds, completeness rules, flag handling | `config/config.yaml` → `thresholds`, `completeness`, `qc` |
 | Which stations are joined across an ID change | `config/composites.csv` (precipitation); `temperature.composites` in `config.yaml` |
 | A station's region, or drop a station | `config/region_overrides.csv` |
@@ -37,8 +37,10 @@ dashboard). The command-line options are in `src/vi_precip/cli.py`.
 
 ## Naming conventions
 
-- The focus period is stored under the key `oct` (`total_oct`, `tmax_oct`, `flow_oct`) whatever its
-  start date; labels come from `Config.focus_label`.
-- `window` = Sep 1 to the end date; `sep` = all of September; `sepoct` (rivers) = Sep 1 to the end date.
+- `window` = the period (start date to end date): `total_window`, `tmax_window`, `flow_window`.
+- `focus` = the highlighted sub-period (the whole period if none is set): `total_focus`, `tmax_focus`, `flow_focus`.
+- Years are season years, labelled by the end date's year; `Config.season_label(y)` gives "2025–26" for
+  periods that cross January 1. All period bounds come from `Config.periods` (`config.Period.bounds`).
+- Labels shown to readers come from `Config.window_label`, `focus_label`, `period_label_years`, `season_start_label`.
 - Station IDs: ECCC climate IDs (`1018610`); joined records start with `C_` (`C_1018620`); long-record
   units start with `L_`; Water Survey gauges look like `08HA001`.

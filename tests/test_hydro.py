@@ -26,8 +26,8 @@ def test_hydro_run(cfg):
     assert "08HB084" not in r.index  # excluded
     assert r.loc["08HA009", "param"] == "level"
     assert r.loc["08HA011", "regulation"] == "regulated"
-    assert r.loc["08HA001", "oct_rank_base"] <= 3 and r.loc["08HA001", "oct_n_base"] == 2026 - 1985 + 1
-    assert r.loc["08HA001", "oct_provisional_days"] == 26
+    assert r.loc["08HA001", "focus_rank_base"] <= 3 and r.loc["08HA001", "focus_n_base"] == 2026 - 1985 + 1
+    assert r.loc["08HA001", "focus_provisional_days"] == 26
     nat = pd.read_parquet(paths["hydro_natural"])
     ids = set(nat["station"])
     # RHBN (08HA001, 08HD000, 08FA000) + reviewed (08HA003); regulated Cowichan, lake, short Harris excluded

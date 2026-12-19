@@ -60,11 +60,10 @@ def regional_table(fin: pd.DataFrame, regions: list[str] | None = None) -> pd.Da
     g = fin.groupby("region", observed=True)
     reg = pd.DataFrame({
         "n": g.size(),
-        "sep": g["total_sep__pct_of_median"].median(),
-        "oct": g["total_oct__pct_of_median"].median(),
+        "focus": g["total_focus__pct_of_median"].median(),
         "window": g["total_window__pct_of_median"].median(),
         "driest30": g["driest30_mm__pct_of_median"].median() if "driest30_mm__pct_of_median" in fin else np.nan,
-        "oct_top3": g["total_oct__rank_dry"].apply(lambda r: int((r <= 3).sum())),
+        "focus_top3": g["total_focus__rank_dry"].apply(lambda r: int((r <= 3).sum())),
     })
     order = [r for r in (regions or domain.REGIONS) if r in reg.index]
     reg = reg.loc[order]
@@ -92,7 +91,7 @@ def run_brief(cfg: Config) -> Path:
     figs = out / "figures"
     figs.mkdir(parents=True, exist_ok=True)
     endlab = f"{end:%b} {end.day}"
-    flab, flong = cfg.focus_label, cfg.focus_label_long  # focus (headline) period, default Oct 1 to end
+    flab, flong = cfg.focus_label, cfg.focus_label_long  # focus sub-period (the whole period if none is set)
     b0, b1 = cfg.baseline  # reference period
 
     # ---------------- figures
@@ -100,10 +99,9 @@ def run_brief(cfg: Config) -> Path:
     bbox = tuple(cfg.domain["bbox"])
     maps = {}
     spec = [
-        ("total_oct", f"{flab}, {y}: precipitation compared with {b0}–{b1} (label: % of reference-period median)"),
-        ("total_window", f"{cfg.window_label}, {y}: precipitation compared with {b0}–{b1} (label: % of reference-period median)"),
-        ("total_sep", f"September {y}: precipitation compared with {b0}–{b1} (label: % of reference-period median)"),
-        ("driest30_mm", f"Driest 30 days between {cfg.window_start_label} and {endlab}, {y}, compared with {b0}–{b1} (label: % of reference-period median)"),
+        ("total_focus", f"{flab}, {cfg.season_label(y)}: precipitation compared with {b0}–{b1} (label: % of reference-period median)"),
+        ("total_window", f"{cfg.window_label}, {cfg.season_label(y)}: precipitation compared with {b0}–{b1} (label: % of reference-period median)"),
+        ("driest30_mm", f"Driest 30 days between {cfg.window_start_label} and {endlab}, {cfg.season_label(y)}, compared with {b0}–{b1} (label: % of reference-period median)"),
     ]
     mw = wide.copy()
     mw["region"] = mw["region"].astype(str)
@@ -113,7 +111,7 @@ def run_brief(cfg: Config) -> Path:
                                                     label_col=f"{metric}__pct_of_median",
                                                     years=(cfg.target_year, cfg.baseline[0], cfg.baseline[1]))
     reg = regional_table(fin, cfg.spatial.region_names)
-    bars = briefplots.regional_bars(reg, figs / "regional_bars.png", end, flab, tuple(cfg.baseline), cfg.window_label)
+    bars = briefplots.regional_bars(reg, figs / "regional_bars.png", end, flab if cfg.has_focus else None, tuple(cfg.baseline), cfg.window_label)
 
     want = [str(s) for s in cfg.raw.get("brief", {}).get("stations", [])]
     avail = set(fin["unit_id"])
@@ -128,12 +126,13 @@ def run_brief(cfg: Config) -> Path:
     if daily:
         cum = briefplots.cumulative_panels([(u, names[u]) for u in chosen if u in daily], daily,
                                            cfg.baseline_years, y, end, figs / "cumulative.png",
-                                           start_md=cfg.window_start_md)
+                                           period=cfg.periods["window"],
+                                           focus=cfg.periods["focus"] if cfg.has_focus else None)
 
     # ---------------- headline numbers
     n = len(fin)
-    o = fin["total_oct__pct_of_median"]
-    orank = fin["total_oct__rank_dry"]
+    o = fin["total_focus__pct_of_median"]
+    orank = fin["total_focus__rank_dry"]
     w = fin["total_window__pct_of_median"]
     wrank = fin["total_window__rank_dry"]
     rec_oct = fin[orank <= 1]["name"].str.replace(" (composite)", "", regex=False).str.title().tolist()
@@ -148,7 +147,6 @@ def run_brief(cfg: Config) -> Path:
         "n_final": n,
         "oct_median_pct": float(o.median()), "oct_min_pct": float(o.min()), "oct_max_pct": float(o.max()),
         "oct_n_rank1": int((orank <= 1).sum()), "oct_n_top3": int((orank <= 3).sum()), "oct_rank1_names": rec_oct,
-        "sep_median_pct": float(fin["total_sep__pct_of_median"].median()),
         "window_median_pct": float(w.median()), "window_median_rank": float(wrank.median()),
         "window_median_nyears": float(fin["total_window__n_years"].median()),
         "window_rp_emp_median": float(fin["total_window__rp_emp"].median()),
@@ -162,22 +160,22 @@ def run_brief(cfg: Config) -> Path:
         "n_provisional": len(prov),
         "a_N": float(fin["a_N__value"].median()) if "a_N__value" in fin else np.nan,
         "a_I": float(fin["a_I__value"].median()) if "a_I__value" in fin else np.nan,
-        "driest_region": str(reg["oct"].idxmin()) if len(reg) else "",
-        "driest_region_pct": float(reg["oct"].min()) if len(reg) else np.nan,
-        "wettest_region": str(reg["oct"].idxmax()) if len(reg) else "",
-        "wettest_region_pct": float(reg["oct"].max()) if len(reg) else np.nan,
+        "driest_region": str(reg["focus"].idxmin()) if reg["focus"].notna().any() else "",
+        "driest_region_pct": float(reg["focus"].min()) if reg["focus"].notna().any() else np.nan,
+        "wettest_region": str(reg["focus"].idxmax()) if reg["focus"].notna().any() else "",
+        "wettest_region_pct": float(reg["focus"].max()) if reg["focus"].notna().any() else np.nan,
     }
     (out / f"brief_{y}.json").write_text(json.dumps(head, indent=2, default=str))
 
     # ---------------- station table
     rows = []
-    for _, r in fin.sort_values(["region", "total_oct__pct_of_median"]).iterrows():
+    for _, r in fin.sort_values(["region", "total_focus__pct_of_median"]).iterrows():
         rows.append({
             "Station": r["name"].replace(" (composite)", "").title(), "Region": REGION_LABEL.get(str(r["region"]), str(r["region"])),
-            f"{flab} mm": r["total_oct__value"], f"{flab} % of ref. median": r["total_oct__pct_of_median"],
-            "Oct rank": _rank_txt(r["total_oct__rank_dry"], r["total_oct__n_years"]),
+            f"{flab} mm": r["total_focus__value"], f"{flab} % of ref. median": r["total_focus__pct_of_median"],
+            f"{flab} rank": _rank_txt(r["total_focus__rank_dry"], r["total_focus__n_years"]),
             f"{cfg.window_label} mm": r["total_window__value"], f"{cfg.window_label} % of ref. median": r["total_window__pct_of_median"],
-            "Sep–Oct rank": _rank_txt(r["total_window__rank_dry"], r["total_window__n_years"]),
+            f"{cfg.window_label} rank": _rank_txt(r["total_window__rank_dry"], r["total_window__n_years"]),
             "Driest 30 days mm": r.get("driest30_mm__value"),
             "Driest 30 days": f"{_fmt_date(r.get('driest30_start'))}–{_fmt_date(r.get('driest30_end'))}",
             "Driest-30 rank": _rank_txt(r.get("driest30_mm__rank_dry", np.nan), r.get("driest30_mm__n_years", np.nan)),
@@ -246,7 +244,6 @@ def _html(cfg, h, reg, st, prov, maps, bars, cum, built) -> str:
         f"{_num(h['oct_min_pct'])}–{_num(h['oct_max_pct'], 0, True)}). It was among the three driest {flong} "
         f"periods since {b0} at <b>{h['oct_n_top3']} of {h['n_final']}</b> stations, and the driest since {b0} at "
         f"{h['oct_n_rank1']} ({e(rec)}).",
-        f"<b>September was {adj(h['sep_median_pct'])}</b> (median {_num(h['sep_median_pct'], 0, True)} of the reference-period median).",
         f"<b>{cfg.window_label_long} as a whole was {adj(h['window_median_pct'])}:</b> median "
         f"{_num(h['window_median_pct'], 0, True)} of the reference-period median, typically "
         f"{'the driest' if h['window_median_rank'] <= 1 else 'the ' + _ord(h['window_median_rank']) + ' driest'} of "
@@ -257,7 +254,7 @@ def _html(cfg, h, reg, st, prov, maps, bars, cum, built) -> str:
         cause,
         f"<b>Dry spells:</b> the longest run of days with less than 1 mm was a median {_num(h['spell_2026'])} days against a "
         f"typical {_num(h['spell_normal'])}, among the three longest since {b0} at {h['spell_n_top3']} stations.",
-        f"<b>Regionally</b>, October was driest in {e(h['driest_region'])} (median {_num(h['driest_region_pct'], 0, True)}) and "
+        f"<b>Regionally</b>, {flong} was driest in {e(h['driest_region'])} (median {_num(h['driest_region_pct'], 0, True)}) and "
         f"least dry in {e(h['wettest_region'])} (median {_num(h['wettest_region_pct'], 0, True)}).",
     ]
     bullets = [x for x in bullets if x]
@@ -274,12 +271,11 @@ def _html(cfg, h, reg, st, prov, maps, bars, cum, built) -> str:
         if path:
             fig_html.append(f'<figure><img src="{_img(path)}" alt="{e(cap)}"><figcaption>{e(cap)}</figcaption></figure>')
 
-    fig(maps.get("total_oct"), f"{flong}: each dot is a station, coloured by how {cfg.target_year} ranks among {cfg.baseline[0]}–{cfg.baseline[1]} (red = drier). Labels give % of the reference-period median. Diamonds are provisional.")
+    fig(maps.get("total_focus"), f"{flong}: each dot is a station, coloured by how {cfg.season_label(cfg.target_year)} ranks among {cfg.baseline[0]}–{cfg.baseline[1]} (red = drier). Labels give % of the reference-period median. Diamonds are provisional.")
     fig(bars, f"Median across stations in each region. 100% = the {b0}–{b1} median for the same dates.")
-    fig(cum, f"Grey lines are {cfg.baseline[0]}–{cfg.baseline[1]}, the dashed line is their median, red is {cfg.target_year}. A flat red line means little or no rain.")
+    fig(cum, f"Grey lines are {cfg.baseline[0]}–{cfg.baseline[1]}, the dashed line is their median, red is {cfg.season_label(cfg.target_year)}. A flat red line means little or no rain.")
     fig(maps.get("total_window"), f"{cfg.window_label_long}, same layout as the {flab} map.")
     fig(maps.get("driest30_mm"), f"Driest 30-day stretch inside {cfg.window_label_long}" + ", compared with each year’s own driest 30 days.")
-    fig(maps.get("total_sep"), "September alone, same layout.")
 
     def table(df: pd.DataFrame) -> str:
         cols = list(df.columns)
@@ -296,15 +292,15 @@ def _html(cfg, h, reg, st, prov, maps, bars, cum, built) -> str:
         return f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
 
     regdf = reg.reset_index().rename(columns={
-        "region": "Region", "n": "Stations", "sep": "September % of ref. median", "oct": f"{flab} % of ref. median",
+        "region": "Region", "n": "Stations", "focus": f"{flab} % of ref. median",
         "window": f"{cfg.window_label} % of ref. median", "driest30": "Driest 30 days % of ref. median",
-        "oct_top3": "Stations with a top-3 driest October"})
+        "focus_top3": f"Stations with a top-3 driest {flab}"})
     provdf = pd.DataFrame()
     if len(prov):
         provdf = pd.DataFrame({
             "Station": prov["name"].str.title(), "Region": prov["region"].astype(str).map(lambda r: REGION_LABEL.get(r, r)),
-            f"{flab} mm (at least)": prov["total_oct__value"],
-            "Oct % of ref. median (at least)": prov["total_oct__pct_of_median"],
+            f"{flab} mm (at least)": prov["total_focus__value"],
+            f"{flab} % of ref. median (at least)": prov["total_focus__pct_of_median"],
         })
     css = """
     :root{--ink:#0b0b0b;--ink2:#52514e;--rule:#e4e3df;--bg:#fcfcfb;--accent:#c23a39}
@@ -320,15 +316,15 @@ def _html(cfg, h, reg, st, prov, maps, bars, cum, built) -> str:
     @media print{h2{break-after:avoid} figure{break-inside:avoid}}
     """
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Dry Fall {y} Brief</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Precipitation brief, {e(cfg.period_label_years)}</title>
 <style>{css}</style></head><body><main>
-<h1>How unusual has the dry fall of {y} been?</h1>
+<h1>Precipitation, {e(cfg.period_label_years)}: how unusual?</h1>
 <p class="meta">Vancouver Island, Gulf Islands, Sunshine Coast, Sea-to-Sky and Lower Mainland · Environment and Climate Change Canada daily observations · data through {endlab}, {y} · compared with {b0}–{b1} · built {e(built)}</p>
 <h2>Main points</h2><ul>{''.join(f'<li>{b}</li>' for b in bullets)}</ul>
 <div class="caveat"><b>Before quoting</b><ul>{''.join(f'<li>{e(c)}</li>' for c in caveats)}</ul></div>
 <h2>By region</h2><div class="wrap">{table(regdf.round(0))}</div>
 <h2>Figures</h2>{''.join(fig_html)}
-<h2>Stations</h2><p class="meta">Final stations only (near-complete records for {b0}–{b1} and for {y}). Ranks count the years {b0}–{y} with complete data at that station; “driest of 26” means no drier year in those 26.</p>
+<h2>Stations</h2><p class="meta">Final stations only (near-complete records for {b0}–{b1} and for {cfg.season_label(y)}). Ranks count the years {b0}–{y} with complete data at that station; “driest of 26” means no drier year in those 26.</p>
 <div class="wrap">{table(st)}</div>
 {f'<h2>Provisional stations</h2><p class="meta">These stations have good long-term records but have not yet reported every day of {y}; their totals are lower bounds.</p><div class="wrap">{table(provdf)}</div>' if len(provdf) else ''}
 <p class="meta">Method: totals use days with valid observations; weekend accumulations at volunteer stations are handled as multi-day totals. A wet day has at least 1 mm. Percentages compare with the station’s own {b0}–{b1} median. Generated by vi-precip.</p>

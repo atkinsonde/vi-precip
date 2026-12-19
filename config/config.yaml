@@ -2,19 +2,24 @@
 # Paths are relative to the project root. See DESIGN.md for the reasoning behind each setting.
 
 analysis:
-  target_year: 2026
-  end_date: "2026-10-26"        # last day of the target period; its month-day is used for every year
-  baseline: [2000, 2025]        # inclusive; target year is always excluded from fitted/reference stats
-  window_start: "09-01"         # primary window: Sep 1 .. end month-day
-  focus_start: "10-01"          # headline (focus) period: this month-day .. end date (e.g. "10-15", "09-20")
-  extended_start: "08-01"       # continuous series for spells/events/onset
-  download_start: "2000-01-01"  # earliest date fetched for the inventory stage
-  long_record_start: 1950       # used in milestone 4
-  # Driest N-day period: lowest running N-day total between this month-day and the end date.
-  # Starts Sep 1 because August is climatologically the driest month: with an Aug 1 start the
-  # driest window of almost every year would sit in August and say nothing about the autumn.
+  # The period every measure is computed and ranked for. It may cross January 1 (e.g. 2025-11-01 to
+  # 2026-02-15); years are then season years, labelled by the end date's year ("2025–26").
+  # Override for one run with --start-date / --end-date.
+  start_date: "2026-09-01"
+  end_date: "2026-10-26"
+  # Optional highlighted sub-period inside it, also computed and ranked (--focus-start / --focus-end).
+  # Full dates or MM-DD; leave both empty for no sub-period.
+  focus_start: "2026-10-01"
+  focus_end:                      # empty = the end date
+  # Accumulation charts start at the last season_start (MM-DD) on or before start_date, so the period
+  # is seen against the season so far (unless that would make the chart longer than a year).
+  season_start: "09-01"
+  baseline: [2000, 2025]        # season years, inclusive; the target season is always excluded
+  extended_days: 31             # continuous lead-in before the period for spells and events
+  download_start: "2000-01-01"  # earliest date fetched (moved earlier automatically if a season needs it)
+  long_record_start: 1950
+  # Driest N-day period: lowest running N-day total inside the period.
   driest_n_days: [30, 45]
-  driest_search_start: "09-01"
   driest_max_missing: 2
 
 brief:
@@ -124,11 +129,11 @@ hydro:
 enso:
   # Pre-registered primary test (do not change after seeing results)
   primary_index: nino34
-  primary_season: JAS
+  primary_season: auto          # auto = the 3 months ending in the start month (JAS for a Sep 1 start, pre-registered)
   primary_metric: total_window
   primary_region: island
   class_index: oni              # El Nino / La Nina composites
-  class_season: JAS
+  class_season: auto
   class_threshold: 0.5
   n_perm: 9999
   n_boot: 1000
@@ -142,7 +147,8 @@ enso:
 site:
   title: "South Coast Climate Explorer"
   tagline: "Temperature, precipitation and river flow in coastal British Columbia, with ENSO"
-  feature: "Autumn {year}: how dry, and why?"     # the current focus; {year} = target year
+  # heading over the Summary page; placeholders {period} {start} {end} {focus} {year}
+  feature: "Southwest BC temperature and precipitation: amounts, trends and rankings, {period}"
   author: "David E Atkinson"
   affiliation: "Dept of Geography, University of Victoria"
   email: "datkinso@uvic.ca"

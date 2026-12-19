@@ -59,15 +59,16 @@ All downloads are cached locally. The analysis layer never calls an API directly
 - **Target year** 2026. **Baseline** 2000–2025. The target is *excluded* from its
   own baseline for every fitted or reference statistic. Rank is reported among all
   27 years.
-- **End date** is a configuration parameter (`analysis.end_date`, initially
-  2026-10-26). Its month-day is applied to every year, so historical years are
-  compared over the same calendar period.
-- **Periods** (same month-day bounds in every year):
-  - `sep`: Sep 1–Sep 30
-  - `oct`: Oct 1–end date
-  - `window`: Sep 1–end date (primary)
-  - `extended`: Aug 1–end date. Continuous series for spells, events and onset, so
-    monthly boundaries do not truncate them.
+- **Dates** (`analysis.start_date`, `end_date`; superseded the fixed Sep–Oct windows in December
+  2026). The period's month-days are applied to every year, so historical years are compared over the
+  same calendar dates. A period may cross January 1; each *season year* is labelled by the year of its
+  end date. Periods (each bound carries a year offset from the season year, see `config.Period`):
+  - `window`: start date–end date (everything is computed and ranked for it)
+  - `focus`: an optional highlighted sub-period inside it (default: the whole period)
+  - `extended`: `extended_days` (31) before the start–end date: continuous series for spells and events
+  - season (accumulation charts only): from the last `season_start` (Sep 1) on or before the start date
+  The September total and the "days to a typical September's rain" measure were dropped; the timing
+  measure is now days until half the typical period total has fallen.
 - **Long record**: 1950 onward at a few long-record stations (ideally AHCCD),
   spanning east, west, north and mainland.
 

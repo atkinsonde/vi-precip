@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 FIXED_EDGES = [0.0, 0.2, 1.0, 5.0, 10.0, 25.0, 50.0, np.inf]
 FIXED_LABELS = ["<0.2", "0.2–1", "1–5", "5–10", "10–25", "25–50", "≥50"]
 REL_LABELS = ["dry", "<P50", "P50–75", "P75–90", "P90–95", ">P95"]
-SPELL_LOOKBACK_MD = (6, 1)
+SPELL_LOOKBACK_DAYS = 120  # dry spells are traced back this far before the period start
 
 
 # ------------------------------------------------------------------ day states
@@ -78,8 +78,8 @@ def wet_frequency(states: np.ndarray, p: float) -> tuple[float, float, int]:
 
 
 # ------------------------------------------------------------------ references
-def baseline_refs(ann: pd.DataFrame, cfg: Config, t: float, valid_years: list[int], sep_totals: list[float]) -> dict:
-    """Station-specific references from baseline years: wet-day percentiles and median Sept total."""
+def baseline_refs(ann: pd.DataFrame, cfg: Config, t: float, valid_years: list[int], period_totals: list[float]) -> dict:
+    """Station-specific references from baseline years: wet-day percentiles and the median period total."""
     w = cfg.periods["window"]
     amounts = []
     for y in valid_years:
@@ -100,8 +100,8 @@ def baseline_refs(ann: pd.DataFrame, cfg: Config, t: float, valid_years: list[in
         nw += int((st == "W").sum())
         nd += int((st == "D").sum())
     refs["p_wet"] = nw / (nw + nd) if nw + nd else np.nan
-    sep = [x for x in sep_totals if np.isfinite(x)]
-    refs["sep_median"] = float(np.median(sep)) if len(sep) >= 5 else np.nan
+    tot = [x for x in period_totals if np.isfinite(x)]
+    refs["period_median"] = float(np.median(tot)) if len(tot) >= 5 else np.nan
     return refs
 
 
@@ -111,7 +111,7 @@ def year_metrics(ann: pd.DataFrame, cfg: Config, year: int, t: float, refs: dict
     """Return (metrics row, bin rows, spell rows) for one unit-year-threshold."""
     win = cfg.periods["window"]
     wa, wb = win.bounds(year)
-    lb = min(dt.date(year, *SPELL_LOOKBACK_MD), wa)  # dry spells may begin before the window
+    lb = wa - dt.timedelta(days=SPELL_LOOKBACK_DAYS)  # dry spells may begin before the period
     seg = ann.loc[pd.Timestamp(lb): pd.Timestamp(wb)]
     if seg.empty:
         return {}, [], []
@@ -216,28 +216,29 @@ def year_metrics(ann: pd.DataFrame, cfg: Config, year: int, t: float, refs: dict
         "event_max_dur": int(max((d for _, d in ev), default=0)),
     })
 
-    # ---- wet-season onset: cumulative from Sep 1 reaches the baseline median September total
-    thr = refs.get("sep_median", np.nan)
+    # ---- timing: days from the period start until half of the typical (reference median) period
+    # total had fallen. Early = a wet start; late or never = a dry start.
+    thr = 0.5 * refs.get("period_median", np.nan)
     wv = np.nan_to_num(v[in_win], nan=0.0)
     cum = np.cumsum(wv)
     if np.isfinite(thr) and thr > 0:
         hit = np.flatnonzero(cum >= thr)
         if len(hit):
-            row["onset_days"] = int(hit[0] + 1)  # 1 = Sep 1
-            row["onset_censored"] = False
-            row["onset_missing_before"] = int((~dvw[: hit[0] + 1] & ~(seg["acc_block"].to_numpy()[in_win][: hit[0] + 1] >= 0)).sum())
+            row["half_days"] = int(hit[0] + 1)  # 1 = the period start
+            row["half_censored"] = False
+            row["half_missing_before"] = int((~dvw[: hit[0] + 1] & ~(seg["acc_block"].to_numpy()[in_win][: hit[0] + 1] >= 0)).sum())
         else:
-            row["onset_days"] = np.nan
-            row["onset_censored"] = True
-            row["onset_missing_before"] = int((sw == "M").sum())
+            row["half_days"] = np.nan
+            row["half_censored"] = True
+            row["half_missing_before"] = int((sw == "M").sum())
     else:
-        row["onset_days"], row["onset_censored"], row["onset_missing_before"] = np.nan, False, np.nan
-    row["onset_threshold_mm"] = thr
+        row["half_days"], row["half_censored"], row["half_missing_before"] = np.nan, False, np.nan
+    row["half_threshold_mm"] = thr
     return row, bins, spells
 
 
 def driest_periods(ann: pd.DataFrame, cfg: Config, year: int) -> dict:
-    """Lowest N-day running total inside [search start, end date] of `year`, for each N.
+    """Lowest N-day running total inside the period (start date to end date) of season `year`, for each N.
 
     Accumulation-block totals sit on the block's last day, which is fine for running sums.
     A window counts if it has at most `driest_max_missing` missing days; the year counts
@@ -245,10 +246,7 @@ def driest_periods(ann: pd.DataFrame, cfg: Config, year: int) -> dict:
     driest window, so years are compared on an equal footing.
     """
     a = cfg.raw["analysis"]
-    # search from driest_search_start, but never before the window start (default: the window start)
-    sm, sd = (int(x) for x in str(a.get("driest_search_start") or a["window_start"]).split("-"))
-    sm, sd = max((sm, sd), cfg.window_start_md)
-    lo, hi = pd.Timestamp(year, sm, sd), pd.Timestamp(year, cfg.end_date.month, cfg.end_date.day)
+    lo, hi = (pd.Timestamp(x) for x in cfg.periods["window"].bounds(year))
     seg = ann.loc[lo:hi]
     v = seg["precip"].to_numpy(dtype=float)
     known = seg["daily_valid"].to_numpy(dtype=bool) | (seg["acc_block"].to_numpy() >= 0)
@@ -285,12 +283,12 @@ def unit_metrics(uid: str, ann: pd.DataFrame, comp: pd.DataFrame, cfg: Config) -
     btot = block_totals(ann)
     base_years = cfg.baseline_years
     win_ok = {y: bool(c.loc[(y, "window"), "valid_daily"]) for y in cfg.analysis_years if (y, "window") in c.index}
-    sep_ok = {y: bool(c.loc[(y, "sep"), "valid_total"]) for y in cfg.analysis_years if (y, "sep") in c.index}
+    tot_ok = {y: bool(c.loc[(y, "window"), "valid_total"]) for y in cfg.analysis_years if (y, "window") in c.index}
     rows, binrows, spellrows = [], [], []
     driest = {y: driest_periods(ann, cfg, y) for y in cfg.analysis_years}
     for t in cfg.wet_thresholds:
-        sep_tot = [float(c.loc[(y, "sep"), "total_mm"]) for y in base_years if sep_ok.get(y)]
-        refs = baseline_refs(ann, cfg, t, [y for y in base_years if win_ok.get(y)], sep_tot)
+        per_tot = [float(c.loc[(y, "window"), "total_mm"]) for y in base_years if tot_ok.get(y)]
+        refs = baseline_refs(ann, cfg, t, [y for y in base_years if win_ok.get(y)], per_tot)
         for y in cfg.analysis_years:
             r, b, s = year_metrics(ann, cfg, y, t, refs, btot)
             if not r:
