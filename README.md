@@ -43,6 +43,9 @@ Smaller options:
 
 - `--end-date 2026-10-31` overrides the analysis end date for one run without
   editing the config.
+- `--start-date 2026-11-01` changes the window start for one run (default `analysis.window_start`,
+  September 1). It must be in the same year as the end date. If the focus period would then begin
+  before the window, it moves to the window start.
 - `--focus-start 10-15` changes the start of the headline (focus) period for one run
   (default `analysis.focus_start`, October 1).
 - `python run.py update` refreshes recent data, then reruns the inventory and
@@ -61,8 +64,8 @@ e.g. `autumn2026`). To update later, use Cyberduck's Synchronize (upload only) o
 only changed files go up. The site also works opened straight from disk. Plotly is bundled in
 `assets/`; nothing loads from a CDN.
 
-- Summary (public): headline numbers, a % of normal map, rain since Sep 1, and a plain-language
-  ENSO paragraph generated from the test results.
+- Summary (public): headline numbers, a % of typical map and accumulated precipitation since the
+  window start.
 - Maps, Stations, Rivers & lakes: every precomputed measure, statistic and threshold.
 - Coherence and ENSO (technical): regional spread, frequency/intensity split, correlation grid,
   regressions, composites, station correlation maps, analogue years, AHCCD check.

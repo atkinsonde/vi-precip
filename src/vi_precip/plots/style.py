@@ -41,3 +41,23 @@ def apply():
             "font.family": "DejaVu Sans",
         }
     )
+
+
+def date_ticks(start, ndays: int) -> tuple[list[int], list[str]]:
+    """Tick positions (day offsets from start) and labels for a daily axis of ndays days: the start,
+    then the 1st and 15th of each month (monthly beyond ~4 months, every 2 months beyond ~10), leaving out
+    ticks within ~6% of either end so the last label does not crowd the plot edge. Mirrors dateTicks()
+    in site_assets/app.js."""
+    import datetime as _dt
+
+    span = ndays - 1
+    margin = max(2, round(0.06 * span))
+    days = (1, 15) if ndays <= 130 else (1,)
+    step = 2 if ndays > 310 else 1
+    pos = [0]
+    for i in range(1, ndays):
+        d = start + _dt.timedelta(days=i)
+        if d.day in days and (d.month - 1) % step == 0 and margin <= i <= span - margin:
+            pos.append(i)
+    labels = [f"{start + _dt.timedelta(days=i):%b} {(start + _dt.timedelta(days=i)).day}" for i in pos]
+    return pos, labels

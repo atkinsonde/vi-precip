@@ -70,7 +70,7 @@ reported as one multi-day total count in full. Valid if no more than 2 days are 
 
 ### Window total {#total_window}
 
-Total precipitation from September 1 to the end date, in mm. Same rules as the focus-period total.
+Total precipitation from the window start to the end date, in mm. Same rules as the focus-period total.
 
 ### September total {#total_sep}
 
@@ -78,10 +78,10 @@ Total precipitation for the whole of September, in mm.
 
 ### Driest 30 days {#driest30_mm}
 
-The lowest total over any 30 consecutive days between September 1 and the end date, in mm. Each
+The lowest total over any 30 consecutive days between the window start and the end date, in mm. Each
 year finds its own driest 30-day stretch (so the dates differ from year to year; hover a bar on
 the Stations tab to see them), and the years are then compared. It measures how dry the driest
-month-long stretch of the autumn was, wherever it fell. A stretch counts if no more than 2 of its
+month-long stretch of the period was, wherever it fell. A stretch counts if no more than 2 of its
 days are missing.
 
 ### Driest 45 days {#driest45_mm}
@@ -104,7 +104,7 @@ smaller than the wettest day. For the largest single day, see "Wettest day".
 ### Longest dry spell {#spell_max_win}
 
 The longest run of consecutive dry days (below the wet-day threshold) inside the window, in days.
-A spell that started in August counts only its days from September 1.
+A spell that started before the window counts only its days inside it.
 
 ### Fraction of days dry {#frac_dry}
 
@@ -116,7 +116,7 @@ How many separate dry spells of at least 7 days occurred in the window.
 
 ### Days to a typical September's rain {#onset_days}
 
-How many days after August 31 it took for precipitation accumulated since September 1 to reach the
+How many days after the window start it took for precipitation accumulated since the window start to reach the
 station's typical (median) September total. A late date means a slow start to the wet season; if
 the amount was never reached by the end date, the value is missing.
 
@@ -178,7 +178,7 @@ are "not checked", and other gauges may also be influenced by a dam or weir.
 - **Summary boxes**: the headline numbers. Each is a median across stations; the link at the bottom
   of each box shows which stations are included.
 - **Map**: each station's focus-period precipitation as % of typical.
-- **Rain since September 1**: accumulated precipitation for the chosen station. Red: this year.
+- **Rain since the window start**: accumulated precipitation for the chosen station. Red: this year.
   Dashed: the reference-period median. Dark grey band: the middle 80% of reference years. Light grey:
   the full range (driest to wettest year).
 
@@ -189,10 +189,10 @@ ranks the same stations; the table below lists the numbers. Click a dot to open 
 
 ### Stations
 
-- **Accumulated since Sep 1**: as on the Summary tab.
+- **Accumulated since the window start**: as on the Summary tab.
 - **Year by year**: the chosen measure for every year; red is this year, the dashed line the
   reference-period median.
-- **Daily precipitation this autumn**: one bar per day; grey bars are multi-day totals reported on
+- **Daily precipitation in the window**: one bar per day; grey bars are multi-day totals reported on
   one day.
 - **Temperature, year by year**: focus-period averages of Tmax (red) and Tmin (blue).
 - **All measures**: this year's value, the typical value, % of typical and rank for every measure.
@@ -221,7 +221,7 @@ gauge; the dot is this year's rank.
 - **Composites**: average score in El Niño, neutral and La Niña years.
 - **Regressions**: ENSO alone; ENSO plus the part of PDO not explained by ENSO; PNA; ENSO plus PNA.
 - **Station by station**: each station's correlation; thick outlines pass a field-significance test.
-- **Analogue years**: past years with a similar ENSO state, and how their autumn turned out.
+- **Analogue years**: past years with a similar ENSO state, and how their window turned out.
 - **AHCCD check**: the same correlation from Environment Canada's homogenized monthly data, as a
   check that station changes are not driving the result.
 

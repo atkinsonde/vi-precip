@@ -34,3 +34,25 @@ def test_stale_stage_detection(cfg):
     assert stale_stages(cfg) == {}
     later = cfg.with_overrides(end_date="2026-10-31")
     assert stale_stages(later)["metrics"]["end_date"] == ("2026-10-26", "2026-10-31")
+
+
+def test_start_date_switch(cfg):
+    from vi_precip.cli import apply_start_date
+
+    c = apply_start_date(cfg.with_overrides(end_date="2026-12-15"), "2026-11-01")
+    assert c.window_label == "Nov 1–Dec 15" and c.window_start_md == (11, 1)
+    with pytest.raises(SystemExit):
+        apply_start_date(cfg, "2025-11-01")  # other year
+    with pytest.raises(SystemExit):
+        apply_start_date(cfg, "2026-11-01")  # after the end date (Oct 26)
+
+
+def test_date_ticks_follow_the_range():
+    import datetime as dt
+
+    from vi_precip.plots.style import date_ticks
+
+    pos, lab = date_ticks(dt.date(2026, 9, 1), 121)  # Sep 1 .. Dec 30
+    assert lab[0] == "Sep 1" and lab[-1] == "Dec 15" and pos[-1] <= 120 - 7
+    pos, lab = date_ticks(dt.date(2026, 9, 1), 61)  # Sep 1 .. Oct 31: Oct 31 itself would crowd the edge
+    assert lab == ["Sep 1", "Sep 15", "Oct 1", "Oct 15"]

@@ -111,7 +111,7 @@ def year_metrics(ann: pd.DataFrame, cfg: Config, year: int, t: float, refs: dict
     """Return (metrics row, bin rows, spell rows) for one unit-year-threshold."""
     win = cfg.periods["window"]
     wa, wb = win.bounds(year)
-    lb = dt.date(year, *SPELL_LOOKBACK_MD)
+    lb = min(dt.date(year, *SPELL_LOOKBACK_MD), wa)  # dry spells may begin before the window
     seg = ann.loc[pd.Timestamp(lb): pd.Timestamp(wb)]
     if seg.empty:
         return {}, [], []
@@ -245,7 +245,9 @@ def driest_periods(ann: pd.DataFrame, cfg: Config, year: int) -> dict:
     driest window, so years are compared on an equal footing.
     """
     a = cfg.raw["analysis"]
-    sm, sd = (int(x) for x in str(a.get("driest_search_start", "09-01")).split("-"))
+    # search from driest_search_start, but never before the window start (default: the window start)
+    sm, sd = (int(x) for x in str(a.get("driest_search_start") or a["window_start"]).split("-"))
+    sm, sd = max((sm, sd), cfg.window_start_md)
     lo, hi = pd.Timestamp(year, sm, sd), pd.Timestamp(year, cfg.end_date.month, cfg.end_date.day)
     seg = ann.loc[lo:hi]
     v = seg["precip"].to_numpy(dtype=float)

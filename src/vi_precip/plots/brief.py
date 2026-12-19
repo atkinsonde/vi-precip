@@ -72,8 +72,7 @@ def cumulative_panels(units: list[tuple[str, str]], daily: dict[str, pd.DataFram
     end_md = (end.month, end.day)
     start = dt.date(target, *start_md)
     ndays = (dt.date(target, *end_md) - start).days + 1
-    ticks = list(range(0, ndays, 14))  # every two weeks from the window start
-    ticklabels = [f"{start + dt.timedelta(days=t):%b} {(start + dt.timedelta(days=t)).day}" for t in ticks]
+    ticks, ticklabels = style.date_ticks(start, ndays)  # follows the actual window, never past its end
     for ax, (uid, name) in zip(axes.flat, units):
         d = daily[uid]
         curves = []

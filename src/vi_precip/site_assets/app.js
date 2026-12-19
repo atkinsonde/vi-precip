@@ -25,6 +25,25 @@
   const M = V.meta || {};
   const $ = (id) => document.getElementById(id);
   // date of day i (0 = window start) in the target year; the window start comes from config via meta.js
+  // Date ticks for a run of daily x values (ISO strings): the window start, then the 1st and 15th of
+  // each month (monthly for spans over ~4 months, every 2 months over ~10), skipping any tick that would
+  // sit within ~6% of either edge so the first and last labels never crowd the plot border.
+  function dateTicks(x) {
+    const n = x.length;
+    if (!n) return [];
+    const t0 = Date.parse(x[0] + "T00:00:00Z"), day = 864e5;
+    const span = n - 1, margin = Math.max(2, Math.round(0.06 * span));
+    const days = n <= 130 ? [1, 15] : [1];
+    const monthStep = n > 310 ? 2 : 1;
+    const out = [x[0]];
+    for (let i = 1; i < n; i++) {
+      const d = new Date(t0 + i * day);
+      if (!days.includes(d.getUTCDate()) || d.getUTCMonth() % monthStep) continue;
+      if (i < margin || span - i < margin) continue;
+      out.push(x[i]);
+    }
+    return out;
+  }
   const dayDate = (i) => { const d = new Date((window.VIP.meta || {}).window_start + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + i); return d.toISOString().slice(0, 10); };
   const fin = (x) => x !== null && x !== undefined && Number.isFinite(x);
   const fmt = (x, d = 0) => (fin(x) ? x.toFixed(d) : "–");
@@ -240,29 +259,7 @@
       $("sum-st").onchange = () => cumChart("sum-cum", $("sum-st").value, "sum-cum-note");
       cumChart("sum-cum", $("sum-st").value, "sum-cum-note");
     }
-    // ENSO plain language
-    const se = $("sum-enso");
-    if (!he) { se.innerHTML = '<p class="note">The ENSO analysis is not part of this build.</p>'; return; }
-    const pr = he.primary || {}, s = pr.short, l = pr.long;
-    const ex = (he.expected || {}).short || (he.expected || {}).long;
-    let t = `<p>The tropical Pacific is in <b>${esc(he.index.class)}</b> conditions (${esc((E && E.index_labels[he.index.name]) || he.index.name)}, Jul–Sep: ${sgn(he.index.value, 1)} °C). `;
-    const verdict = (r) => !r || !fin(r.rho) ? "could not be tested" :
-      (r.p_one_sided <= 0.05 ? `shows a clear tendency for drier autumns in El Niño years (ρ = ${sgn(r.rho, 2)}, p = ${fmt(r.p_one_sided, 3)})` :
-        r.p_one_sided <= 0.15 ? `shows a weak, uncertain tendency for drier autumns in El Niño years (ρ = ${sgn(r.rho, 2)}, p = ${fmt(r.p_one_sided, 2)})` :
-          `shows no reliable link between El Niño and ${M.window_label} precipitation (ρ = ${sgn(r.rho, 2)}, p = ${fmt(r.p_one_sided, 2)})`);
-    t += `Over ${s ? s.year_first + "–" + s.year_last : "the reference years"}, the island record ${verdict(s)}`;
-    if (l && fin(l.rho)) t += `; the longer record (${l.year_first}–${l.year_last}) ${verdict(l)}`;
-    t += ".</p>";
-    if (ex && fin(ex.target_expected) && fin(ex.target_observed)) {
-      const zq = (z) => z < -1.3 ? "much drier than typical" : z < -0.5 ? "drier than typical" : z <= 0.5 ? "near typical" : "wetter than typical";
-      t += `<p>Given this year's ENSO state alone, the expected autumn was <b>${zq(ex.target_expected)}</b>; what happened was <b>${zq(ex.target_observed)}</b>. ` +
-        (fin(ex.target_rp_cond) && fin(ex.target_rp_uncond) ? `Taking ENSO into account, a season this dry is ${rpTxt(ex.target_rp_cond)}, compared with ${rpTxt(ex.target_rp_uncond)} without it (Gaussian estimates, rough in the tails). ` : "") +
-        `ENSO explains about ${fmt(100 * (ex.r2 || 0))}% of the year-to-year variation in this measure, so most of what happens in any one autumn comes from weather patterns that ENSO does not control.</p>`;
-    }
-    t += '<p class="note">Details, other indices and seasons, and station-by-station results are in the ENSO tab.</p>';
-    se.innerHTML = t;
   }
-  function rpTxt(r) { return !fin(r) ? "–" : r > 200 ? "rarer than 1-in-200" : r < 2 ? "common (about 1-in-" + fmt(r, 1) + ")" : "about a 1-in-" + fmt(r) + " event"; }
   // ------------------------------------------------------------ -- help blurbs (from docs/GUIDE.md)
   // M.help maps a measure key (e.g. "sdii") to the first paragraph under its {#key} heading in the guide.
   function setHelp(id, key, title) {
@@ -354,7 +351,7 @@
     ];
     if (q.target) tr.push({ x: x.slice(0, q.target.length), y: q.target, mode: "lines", line: { width: 2.6, color: c.target }, name: String(M.target_year), hovertemplate: M.target_year + ": %{y:.0f} mm<extra></extra>" });
     const lay = baseLayout({ hovermode: "x unified", yaxis: Object.assign(baseLayout().yaxis, { title: { text: "mm since " + (M.window_start_label || "Sep 1") }, rangemode: "tozero" }),
-      xaxis: Object.assign(baseLayout().xaxis, { tickformat: "%b %-d", tickvals: [0, 14, 30, 44, 60].filter((k) => k < n).map((k) => x[k]) }), showlegend: true, legend: { orientation: "h", y: 1.08, x: 0, font: { size: 11 } } });
+      xaxis: Object.assign(baseLayout().xaxis, { tickformat: "%b %-d", tickvals: dateTicks(x) }), showlegend: true, legend: { orientation: "h", y: 1.08, x: 0, font: { size: 11 } } });
     const last = q.target ? q.target[q.target.length - 1] : null, med = q.p50[n - 1];
     lay.annotations = [];
     if (fin(last)) lay.annotations.push({ x: x[q.target.length - 1], y: last, text: `${fmt(last)} mm (${fmt(100 * last / med)}% of median)`, showarrow: false, xanchor: "right", yanchor: "bottom", font: { color: c.target, size: 12 } });
@@ -509,7 +506,7 @@
       const x = q.daily.map((_, i) => dayDate(i));
       const acc = q.daily_status.map((st) => st === "accumulated" || st === "uncertain");
       plot("s-daily", [{ type: "bar", x, y: q.daily, marker: { color: acc.map((a) => (a ? c.muted : c.accent)) }, hovertemplate: "%{x|%b %-d}: %{y:.1f} mm<extra></extra>" }],
-        baseLayout({ xaxis: Object.assign(baseLayout().xaxis, { tickformat: "%b %-d", tickvals: [0, 14, 30, 44, 60].filter((k) => k < x.length).map((k) => x[k]) }), yaxis: Object.assign(baseLayout().yaxis, { title: { text: "mm" } }) }));
+        baseLayout({ xaxis: Object.assign(baseLayout().xaxis, { tickformat: "%b %-d", tickvals: dateTicks(x) }), yaxis: Object.assign(baseLayout().yaxis, { title: { text: "mm" } }) }));
     } else $("s-daily").innerHTML = '<div class="empty">–</div>';
     $("s-temp-note").textContent = "";
     if (s.temp && s.temp.oct) {
